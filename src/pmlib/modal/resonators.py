@@ -29,39 +29,71 @@ class ModalResonator(Resonator, ABC):
         super().__init__(gamma, kappa, sigma0, sigma1, M)
 
         self.max_modes = max_modes
-        self.Mm1 = 1.0 / np.sqrt(M)
+        self._Mm1 = 1.0 / np.sqrt(M)
 
-        self.omega, self.beta2, self.mu, self.damping_coefficients, self.num_modes = (
+        self._omega, self._beta2, self._mu, self._C, self._num_modes = (
             self._compute_modes()
         )
 
         self._check_modes()
 
-    def evaluate_chi(self, coords: Sequence[float]) -> npt.NDArray[np.float64]:
-        """Evaluate the mass-normalised eigenfunction chi at spatially scaled coordinates.
+    @property
+    def max_modes(self) -> int:
+        return self._max_modes
 
-        Evaluates the function at coordinates within :math:`[0, 1]^{\text{\alpha}}`.
+    @max_modes.setter
+    def max_modes(self, max_modes: int):
+        if max_modes <= 0:
+            raise ValueError("Max modes must be strictly positive.")
+
+        self._max_modes = max_modes
+
+    @property
+    def omega(self) -> npt.NDArray[np.float64]:
+        return self._omega
+
+    @property
+    def C(self) -> npt.NDArray[np.float64]:
+        return self._C
+
+    @property
+    def num_modes(self) -> int:
+        return self._num_modes
+
+    def evaluate_chi(self, coords: Sequence[float]) -> npt.NDArray[np.float64]:
+        r"""Evaluate the mass-normalised eigenfunction chi at spatially scaled coordinates.
+
+        Evaluates the function :math:`\chi` at coordinates within :math:`[0, 1]^{\alpha}`.
 
         Parameters
         ----------
         coords : array_like
-            The spatially scaled coordinates in :math:`[0, 1]^{\text{\alpha}}`.
+            The spatially scaled coordinates in :math:`[0, 1]^{\alpha}`.
+
+        Raises
+        ------
+        ValueError
+            If the number of coordinates does not match the dimension.
 
         Returns
         -------
         ndarray
-            The eigenfunction chi evaluated at the given coordinates.
+            The eigenfunction :math:`\chi` evaluated at the given coordinates.
         """
         if len(coords) != self.DIMENSION:
-            raise ValueError(f"Expected {self.DIMENSION}D coordinates, received {len(coords)}D instead.")
+            raise ValueError(
+                f"Expected {self.DIMENSION}D coordinates, received {len(coords)}D instead."
+            )
 
         # Eq. (9)
         chi = np.full(
-            self.num_modes, self.Mm1 * (2.0 ** (0.5 * self.DIMENSION)), dtype=np.float64
+            self.num_modes,
+            self._Mm1 * (2.0 ** (0.5 * self.DIMENSION)),
+            dtype=np.float64,
         )
 
         for k, x in enumerate(coords):
-            chi *= np.sin(self.mu[:, k] * np.pi * x)
+            chi *= np.sin(self._mu[:, k] * np.pi * x)
 
         return chi
 
@@ -80,9 +112,7 @@ class ModalResonator(Resonator, ABC):
     def _compute_omega(self, beta2: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
         return np.sqrt((self.gamma**2) * beta2 + (self.kappa**2) * beta2)  # Eq. (11)
 
-    def _compute_damping_coefficients(
-        self, beta2: npt.NDArray[np.float64]
-    ) -> npt.NDArray[np.float64]:
+    def _compute_C(self, beta2: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
         return 2.0 * (self.sigma0 + self.sigma1 * beta2)
 
     def _sort_modes(
@@ -90,50 +120,47 @@ class ModalResonator(Resonator, ABC):
         omega: npt.NDArray[np.float64],
         beta2: npt.NDArray[np.float64],
         mu: npt.NDArray[np.float64],
-        damping_coefficients: npt.NDArray[np.float64],
+        c: npt.NDArray[np.float64],
     ) -> tuple[npt.NDArray[np.float64], ...]:
         order = np.argsort(omega)  # Sort modes in ascending order
 
         omega = omega[order]
         beta2 = beta2[order]
         mu = mu[order]
-        damping_coefficients = damping_coefficients[order]
+        c = c[order]
 
-        return omega, beta2, mu, damping_coefficients
+        return omega, beta2, mu, c
 
     def _cap_modes(
         self,
         omega: npt.NDArray[np.float64],
-        damping_coefficients: npt.NDArray[np.float64],
+        C: npt.NDArray[np.float64],
     ) -> npt.NDArray[np.bool]:
-        return (omega < self._omega_max) & (
-            0.5 * ModalResonator._k * damping_coefficients < 0.999
-        )
+        return (omega < self._omega_max) & (0.5 * ModalResonator._k * C < 0.999)
 
     def _check_modes(self) -> None:
         if self.num_modes == 0:
             raise ValueError(
-                "No valid modes remain below the Nyquist/damping stability limits."
+                "No valid modes remain below the Nyquist / damping stability limits."
             )
 
 
 class LinearResonator1D(ModalResonator):
-    """
-    A concrete implementation of a one dimensional linear resonator.
+    r"""A concrete implementation of a one dimensional linear resonator.
 
     Parameters
     ----------
-    gamma : float, default 200.0
-        The spatially scaled wave speed c / L (s^-1).
-    kappa : float, default 1.0
-        The spatially scaled stiffness coefficient (s^-1).
-    sigma0 : float, default 1.0
-        The frequency independent damping constant (s^-1).
-    sigma1 : float, default 1.0
-        The frequency dependent damping constant (s^-1).
-    M : float, default 0.01
-        The total mass (kg) of the resonator (for physical impedance scaling).
-    max_modes : int, default 150
+    gamma : float, default=200.0
+        The spatially scaled wave speed :math:`\gamma = \frac{c}{L}` (:math:`\text{s}^{-1}`).
+    kappa : float, default=1.0
+        The spatially scaled stiffness coefficient :math:`\kappa = \sqrt{\frac{EI}{\rho A L^4}}` (:math:`\text{s}^{-1}`).
+    sigma0 : float, default=1.0
+        The frequency independent damping constant :math:`\sigma_0` (:math:`\text{s}^{-1}`).
+    sigma1 : float, default=1.0
+        The frequency dependent damping constant :math:`\sigma_1` (:math:`\text{s}^{-1}`).
+    M : float, default=0.01
+        The total mass :math:`M` (:math:`\text{kg}`) of the resonator (for physical impedance scaling).
+    max_modes : int, default=150
         The maximum number of modes to retain.
     """
 
@@ -152,14 +179,14 @@ class LinearResonator1D(ModalResonator):
         beta2 = (mu * np.pi) ** 2
         mu = mu[:, None]
 
-        omega, beta2, mu, damping_coefficients = self._sort_modes(
+        omega, beta2, mu, C = self._sort_modes(
             self._compute_omega(beta2),
             beta2,
             mu,
-            self._compute_damping_coefficients(beta2),
+            self._compute_C(beta2),
         )
 
-        valid = self._cap_modes(omega, damping_coefficients)
+        valid = self._cap_modes(omega, C)
 
         omega = omega[valid]
 
@@ -167,31 +194,35 @@ class LinearResonator1D(ModalResonator):
             omega,
             beta2[valid],
             mu[valid],
-            damping_coefficients[valid],
+            C[valid],
             len(omega),
         )
 
 
 class LinearResonator2D(ModalResonator):
-    """
-    A concrete implementation of a two dimensional linear resonator.
+    r"""A concrete implementation of a two dimensional linear resonator.
 
     Parameters
     ----------
-    gamma : float, default 200.0
-        The spatially scaled wave speed c / sqrt(Area) (s^-1).
-    kappa : float, default 1.0
-        The spatially scaled stiffness coefficient (s^-1).
-    sigma0 : float, default 1.0
-        The frequency independent damping constant (s^-1).
-    sigma1 : float, default 1.0
-        The frequency dependent damping constant (s^-1).
-    M : float, default 0.01
-        The total mass (kg) of the resonator (for physical impedance scaling).
-    epsilon : float, default 1.0
-        The aspect ratio L_x / L_y
-    max_modes : int, default 150
+    gamma : float, default=200.0
+        The spatially scaled wave speed :math:`\gamma = \frac{c}{\sqrt{L_x L_y}}` (:math:`\text{s}^{-1}`).
+    kappa : float, default=1.0
+        The spatially scaled stiffness coefficient :math:`\kappa = \sqrt{\frac{D}{\rho H (L_x L_y)^2}}` (:math:`\text{s}^{-1}`).
+    sigma0 : float, default=1.0
+        The frequency independent damping constant :math:`\sigma_0` (:math:`\text{s}^{-1}`).
+    sigma1 : float, default=1.0
+        The frequency dependent damping constant :math:`\sigma_1` (:math:`\text{s}^{-1}`).
+    M : float, default=0.01
+        The total mass :math:`M` (:math:`\text{kg}`) of the resonator (for physical impedance scaling).
+    eps : float, default=1.0
+        The aspect ratio :math:`\epsilon = \frac{L_x}{L_y}`.
+    max_modes : int, default=150
         The maximum number of modes to retain.
+
+    Raises
+    ------
+    ValueError
+        If `eps` is not strictly positive.
     """
 
     DIMENSION = 2
@@ -203,15 +234,15 @@ class LinearResonator2D(ModalResonator):
         sigma0: float = 1,
         sigma1: float = 1,
         M: float = 0.01,
-        epsilon: float = 1.0,
+        eps: float = 1.0,
         max_modes: int = 150,
     ):
         super().__init__(gamma, kappa, sigma0, sigma1, M, max_modes)
 
-        if epsilon <= 0:
-            raise ValueError("Aspect ratio epsilon must be greater than zero.")
+        if eps <= 0:
+            raise ValueError("Aspect ratio epsilon must be strictly positive.")
 
-        self.epsilon = epsilon
+        self.eps = eps
 
     def __compute_beta2_max(self) -> float:
         if not self.kappa > 0.0:
@@ -230,14 +261,14 @@ class LinearResonator2D(ModalResonator):
         """
 
         # Frequency cutoff bounding rectangle
-        m1f = max(1, floor(np.sqrt(beta2m * self.epsilon) / np.pi))
-        m2f = max(1, floor(np.sqrt(beta2m / self.epsilon) / np.pi))
+        m1f = max(1, floor(np.sqrt(beta2m * self.eps) / np.pi))
+        m2f = max(1, floor(np.sqrt(beta2m / self.eps) / np.pi))
 
         # Boundary padded quarter ellipse mode count bounding rectangle
         target_area = 2.0 * self.max_modes
 
-        m1c = ceil(np.sqrt((4.0 / np.pi) * target_area * self.epsilon)) + 4
-        m2c = ceil(np.sqrt((4.0 / np.pi) * target_area / self.epsilon)) + 4
+        m1c = ceil(np.sqrt((4.0 / np.pi) * target_area * self.eps)) + 4
+        m2c = ceil(np.sqrt((4.0 / np.pi) * target_area / self.eps)) + 4
 
         return max(1, min(m1f, m1c)), max(1, min(m2f, m2c))
 
@@ -257,18 +288,16 @@ class LinearResonator2D(ModalResonator):
         # Generate a (m1m * m2m) X 2 matrix of the form [[1, 1], [1, 2], ... [1, m2m], ..., [m1m, 1], [m1m, 2], ..., [m1m, m2m]]
         mu = (np.indices((m1m, m2m), dtype=np.float64) + 1).reshape(2, -1).T
 
-        beta2 = (np.pi**2) * (
-            (mu[:, 0] ** 2) / self.epsilon + self.epsilon * (mu[:, 1] ** 2)
-        )
+        beta2 = (np.pi**2) * ((mu[:, 0] ** 2) / self.eps + self.eps * (mu[:, 1] ** 2))
 
-        omega, beta2, mu, damping_coefficients = self._sort_modes(
+        omega, beta2, mu, C = self._sort_modes(
             self._compute_omega(beta2),
             beta2,
             mu,
-            self._compute_damping_coefficients(beta2),
+            self._compute_C(beta2),
         )
 
-        valid = self._cap_modes(omega, damping_coefficients)
+        valid = self._cap_modes(omega, C)
 
         omega = omega[valid][: self.max_modes]
 
@@ -276,6 +305,6 @@ class LinearResonator2D(ModalResonator):
             omega,
             beta2[valid][: self.max_modes],
             mu[valid][: self.max_modes],
-            damping_coefficients[valid][: self.max_modes],
-            len(self.omega),
+            C[valid][: self.max_modes],
+            len(omega),
         )

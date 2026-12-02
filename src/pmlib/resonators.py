@@ -1,9 +1,10 @@
 """Resonator definitions."""
 
-from abc import ABC
 from enum import Enum, auto
 from inspect import isabstract
 from typing import Any
+
+from .core import Unit
 
 
 class BoundaryCondition(Enum):
@@ -13,13 +14,10 @@ class BoundaryCondition(Enum):
     SIMPLY_SUPPORTED = auto()
 
 
-class Resonator(ABC):
+class Resonator(Unit):
     """
     Abstract base class from which all concrete resonator classes inherit.
     """
-
-    _sr = 44100
-    _k = 1.0 / _sr
 
     DIMENSION: int
 
@@ -31,19 +29,6 @@ class Resonator(ABC):
         sigma1: float = 1.0,
         M: float = 0.01,
     ):
-        if gamma < 0.0 or kappa < 0.0 or (gamma == 0.0 and kappa == 0.0):
-            raise ValueError(
-                "Gamma and kappa must be non-negative and at least one must be greater than 0."
-            )
-
-        if sigma0 < 0.0 or sigma1 < 0.0:
-            raise ValueError(
-                "Damping coefficients sigma0 and sigma1 must be non-negative."
-            )
-
-        if M <= 0.0:
-            raise ValueError("Mass M must be greater than zero.")
-
         self.gamma = gamma
         self.kappa = kappa
         self.sigma0 = sigma0
@@ -58,23 +43,63 @@ class Resonator(ABC):
         if not hasattr(self, "DIMENSION"):
             raise TypeError(f"{self.__name__} must define class attribute 'DIMENSION'")
 
-    @classmethod
-    def sample_rate(cls, value: int) -> None:
-        """
-        Set the sample rate.
+    @property
+    def gamma(self) -> float:
+        return self._gamma
 
-        Parameters
-        ----------
-        value : int
-            The new sample rate.
+    @gamma.setter
+    def gamma(self, gamma: float):
+        if gamma < 0:
+            raise ValueError("Gamma must be non-negative.")
 
-        Raises
-        ------
-        ValueError
-            If `value` is less than or equal to zero.
-        """
-        if value <= 0:
-            raise ValueError("Sample rate must be greater than zero.")
+        if gamma == 0.0 and self.kappa == 0.0:
+            raise ValueError("Either gamma or kappa must be greater than 0.")
 
-        cls._sr = value
-        cls._k = 1.0 / value
+        self._gamma = gamma
+
+    @property
+    def kappa(self) -> float:
+        return self._kappa
+
+    @kappa.setter
+    def kappa(self, kappa: float):
+        if kappa < 0:
+            raise ValueError("Kappa must be non-negative.")
+
+        if self.gamma == 0.0 and kappa == 0.0:
+            raise ValueError("Either gamma or kappa must be greater than 0.")
+
+        self._kappa = kappa
+
+    @property
+    def sigma0(self) -> float:
+        return self._sigma0
+
+    @sigma0.setter
+    def sigma0(self, sigma0: float):
+        if sigma0 < 0:
+            raise ValueError("Sigma0 must be non-negative.")
+
+        self._sigma0 = sigma0
+
+    @property
+    def sigma1(self) -> float:
+        return self._sigma1
+
+    @sigma1.setter
+    def sigma1(self, sigma1: float):
+        if sigma1 < 0:
+            raise ValueError("Sigma1 must be non-negative.")
+
+        self._sigma1 = sigma1
+
+    @property
+    def M(self) -> float:
+        return self._M
+
+    @M.setter
+    def M(self, M: float):
+        if M <= 0.0:
+            raise ValueError("M must be strictly positive.")
+
+        self._M = M

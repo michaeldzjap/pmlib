@@ -1,9 +1,7 @@
 """Sparse difference matrix utilities."""
 
-from numpy import full, ones, prod, vstack
-from scipy.sparse import dia_matrix, spmatrix
-
 import numpy as np
+from scipy.sparse import dia_array, dia_matrix
 
 
 def second_difference_matrix(n: int = 2) -> dia_matrix[np.floating]:
@@ -28,7 +26,7 @@ def second_difference_matrix(n: int = 2) -> dia_matrix[np.floating]:
     if n < 2:
         raise ValueError("n must be equal or greater than 2")
 
-    diagonals = vstack([ones(n), full(n, -2.0), ones(n)])
+    diagonals = np.vstack([np.ones(n), np.full(n, -2.0), np.ones(n)])
 
     return dia_matrix((diagonals, (-1.0, 0.0, 1.0)), shape=(n, n))
 
@@ -55,7 +53,7 @@ def fourth_difference_matrix(n: int = 3) -> dia_matrix[np.floating]:
     if n < 3:
         raise ValueError("n must be equal or greater than 3")
 
-    diagonals = vstack([ones(n), full(n, -4.0), full(n, 6.0), full(n, -4.0), ones(n)])
+    diagonals = np.vstack([np.ones(n), np.full(n, -4.0), np.full(n, 6.0), np.full(n, -4.0), np.ones(n)])
 
     return dia_matrix((diagonals, (-2, -1, 0, 1, 2)), shape=(n, n))
 
@@ -83,7 +81,7 @@ def laplacian_matrix(n: tuple[int, int] = (2, 2)) -> dia_matrix[np.floating]:
         if ni < 2:
             raise ValueError(f"n[{i}] must be equal or greater than 2")
 
-    m = prod(n)
+    m = np.prod(n)
 
     diagonals = np.vstack(
         [
@@ -98,7 +96,7 @@ def laplacian_matrix(n: tuple[int, int] = (2, 2)) -> dia_matrix[np.floating]:
     return dia_matrix((diagonals, (-n[1], -1, 0, 1, n[1])), shape=(m, m))
 
 
-def biharmonic_matrix(n: tuple[int, int] = (4, 4)) -> spmatrix:
+def biharmonic_matrix(n: tuple[int, int] = (4, 4)) -> dia_array:
     """
     Generate the discrete biharmonic operator in matrix form.
 
@@ -121,52 +119,46 @@ def biharmonic_matrix(n: tuple[int, int] = (4, 4)) -> spmatrix:
         if ni < 4:
             raise ValueError(f"n[{i}] must be equal or greater than 4")
 
-    m = prod(n)
+    m = np.prod(n)
 
-    diagonals = np.vstack(
-        [
-            np.ones(m),
-            np.full(m, 2.0),
-            np.full(m, -8.0),
-            np.full(m, 2.0),
-            np.ones(m),
-            np.full(m, -8.0),
-            np.full(m, 20.0),
-            np.full(m, -8.0),
-            np.ones(m),
-            np.full(m, 2.0),
-            np.full(m, -8.0),
-            np.full(m, 2.0),
-            np.ones(m),
-        ]
-    )
+    diagonals = np.empty((13, m), dtype=np.float64)
 
-    return dia_matrix(
-        (
-            diagonals,
-            (
-                2 * -n[1],
-                -n[1] - 1,
-                -n[1],
-                -n[1] + 1,
-                -2,
-                -1,
-                0,
-                1,
-                2,
-                n[1] - 1,
-                n[1],
-                n[1] + 1,
-                2 * n[1],
-            ),
-        ),
-        shape=(m, m),
-    )
+    diagonals[0] = 1.0
+    diagonals[1] = 2.0
+    diagonals[2] = -8.0
+    diagonals[3] = 2.0
+    diagonals[4] = 1.0
+    diagonals[5] = -8.0
+    diagonals[6] = 20.0
+    diagonals[7] = -8.0
+    diagonals[8] = 1.0
+    diagonals[9] = 2.0
+    diagonals[10] = -8.0
+    diagonals[11] = 2.0
+    diagonals[12] = 1.0
+
+    offsets = np.array([
+        2 * -n[1],
+        -n[1] - 1,
+        -n[1],
+        -n[1] + 1,
+        -2,
+        -1,
+        0,
+        1,
+        2,
+        n[1] - 1,
+        n[1],
+        n[1] + 1,
+        2 * n[1],
+    ], dtype=np.intp)
+
+    return dia_array((diagonals, offsets), shape=(m, m))
 
 
 __all__ = [
-    "second_difference_matrix",
+    "biharmonic_matrix",
     "fourth_difference_matrix",
     "laplacian_matrix",
-    "biharmonic_matrix",
+    "second_difference_matrix",
 ]
