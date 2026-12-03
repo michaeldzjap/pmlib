@@ -5,11 +5,10 @@ from enum import Enum, auto
 from math import sqrt
 from typing import Self
 
+import numpy as np
 from scipy.sparse import dia_matrix, dok_matrix, identity
 
 from ..utils.matrices import fourth_difference_matrix, second_difference_matrix
-
-import numpy as np
 
 
 class BoundaryCondition(Enum):

@@ -15,7 +15,7 @@ class ModalResonator(Resonator, ABC):
     Abstract base class from which all concrete modal resonator classes inherit.
     """
 
-    _omega_max = (2.0 / Resonator._k) * 0.99  # Eq. (37) largest eigenfrequency
+    _freq_max = 22050.0 # Largest frequency (Hz)
 
     def __init__(
         self,
@@ -36,6 +36,10 @@ class ModalResonator(Resonator, ABC):
         )
 
         self._check_modes()
+
+    @classmethod
+    def _compute_omega_max(cls) -> float:
+        return min((2.0 / cls._k) * 0.99, 2.0 * np.pi * cls._freq_max)
 
     @property
     def max_modes(self) -> int:
@@ -110,7 +114,7 @@ class ModalResonator(Resonator, ABC):
         pass
 
     def _compute_omega(self, beta2: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
-        return np.sqrt((self.gamma**2) * beta2 + (self.kappa**2) * beta2)  # Eq. (11)
+        return np.sqrt((self.gamma**2) * beta2 + (self.kappa**2) * (beta2**2))  # Eq. (11)
 
     def _compute_C(self, beta2: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
         return 2.0 * (self.sigma0 + self.sigma1 * beta2)
@@ -136,7 +140,7 @@ class ModalResonator(Resonator, ABC):
         omega: npt.NDArray[np.float64],
         C: npt.NDArray[np.float64],
     ) -> npt.NDArray[np.bool]:
-        return (omega < self._omega_max) & (0.5 * ModalResonator._k * C < 0.999)
+        return (omega < self._compute_omega_max()) & (self._kh * C < 0.999)
 
     def _check_modes(self) -> None:
         if self.num_modes == 0:
@@ -237,20 +241,28 @@ class LinearResonator2D(ModalResonator):
         eps: float = 1.0,
         max_modes: int = 150,
     ):
+        self.eps = eps
+
         super().__init__(gamma, kappa, sigma0, sigma1, M, max_modes)
 
-        if eps <= 0:
+    @property
+    def eps(self) -> float:
+        return self._eps
+
+    @eps.setter
+    def eps(self, eps: float):
+        if eps <= 0.0:
             raise ValueError("Aspect ratio epsilon must be strictly positive.")
 
-        self.eps = eps
+        self._eps = eps
 
     def __compute_beta2_max(self) -> float:
         if not self.kappa > 0.0:
-            return (self._omega_max / self.gamma) ** 2
+            return (self._compute_omega_max() / self.gamma) ** 2
 
         return (
             -(self.gamma**2)
-            + np.sqrt((self.gamma**4) + 4.0 * (self.kappa**2) * (self._omega_max**2))
+            + np.sqrt((self.gamma**4) + 4.0 * (self.kappa**2) * (self._compute_omega_max()**2))
         ) / (2.0 * (self.kappa**2))
 
     def __compute_m_bounds(self, beta2m: float) -> tuple[int, int]:

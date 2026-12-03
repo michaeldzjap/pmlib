@@ -53,7 +53,9 @@ def fourth_difference_matrix(n: int = 3) -> dia_matrix[np.floating]:
     if n < 3:
         raise ValueError("n must be equal or greater than 3")
 
-    diagonals = np.vstack([np.ones(n), np.full(n, -4.0), np.full(n, 6.0), np.full(n, -4.0), np.ones(n)])
+    diagonals = np.vstack(
+        [np.ones(n), np.full(n, -4.0), np.full(n, 6.0), np.full(n, -4.0), np.ones(n)]
+    )
 
     return dia_matrix((diagonals, (-2, -1, 0, 1, 2)), shape=(n, n))
 
@@ -137,21 +139,24 @@ def biharmonic_matrix(n: tuple[int, int] = (4, 4)) -> dia_array:
     diagonals[11] = 2.0
     diagonals[12] = 1.0
 
-    offsets = np.array([
-        2 * -n[1],
-        -n[1] - 1,
-        -n[1],
-        -n[1] + 1,
-        -2,
-        -1,
-        0,
-        1,
-        2,
-        n[1] - 1,
-        n[1],
-        n[1] + 1,
-        2 * n[1],
-    ], dtype=np.intp)
+    offsets = np.array(
+        [
+            2 * -n[1],
+            -n[1] - 1,
+            -n[1],
+            -n[1] + 1,
+            -2,
+            -1,
+            0,
+            1,
+            2,
+            n[1] - 1,
+            n[1],
+            n[1] + 1,
+            2 * n[1],
+        ],
+        dtype=np.intp,
+    )
 
     return dia_array((diagonals, offsets), shape=(m, m))
 

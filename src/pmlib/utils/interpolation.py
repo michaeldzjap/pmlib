@@ -133,7 +133,7 @@ class SpreadingOperator:
 
 
 def __spread(x: float, h: float, j: np.ndarray) -> np.ndarray:
-    li = int(floor(x / h))
+    li = floor(x / h)
 
     j[li] = 1
 
@@ -141,7 +141,7 @@ def __spread(x: float, h: float, j: np.ndarray) -> np.ndarray:
 
 
 def __linear_spread(x: float, h: float, j: np.ndarray) -> np.ndarray:
-    li = int(floor(x / h))
+    li = floor(x / h)
     alpha = x / h - li
     indices = np.array([[li], [li + 1]])
 
@@ -151,7 +151,7 @@ def __linear_spread(x: float, h: float, j: np.ndarray) -> np.ndarray:
 
 
 def __cubic_spread(x: float, h: float, j: np.ndarray) -> np.ndarray:
-    li = int(floor(x / h))
+    li = floor(x / h)
     alpha = x / h - li
     indices = np.array([[li - 1], [li], [li + 1], [li + 2]])
 
@@ -170,7 +170,7 @@ def __cubic_spread(x: float, h: float, j: np.ndarray) -> np.ndarray:
 
 
 def __clear(x: float, h: float, j: np.ndarray) -> np.ndarray:
-    li = int(floor(x / h))
+    li = floor(x / h)
 
     j[li] = 0
 
@@ -178,7 +178,7 @@ def __clear(x: float, h: float, j: np.ndarray) -> np.ndarray:
 
 
 def __linear_clear(x: float, h: float, j: np.ndarray) -> np.ndarray:
-    li = int(floor(x / h))
+    li = floor(x / h)
     indices = np.array([[li], [li + 1]])
 
     np.put(j, indices[indices < len(j)], 0)
@@ -187,7 +187,7 @@ def __linear_clear(x: float, h: float, j: np.ndarray) -> np.ndarray:
 
 
 def __cubic_clear(x: float, h: float, j: np.ndarray) -> np.ndarray:
-    li = int(floor(x / h))
+    li = floor(x / h)
     indices = np.array([[li - 1], [li], [li + 1], [li + 2]])
 
     np.put(j, indices[np.all((indices >= 0, indices < len(j)), axis=0)], 0)

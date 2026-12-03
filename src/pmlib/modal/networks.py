@@ -2,7 +2,6 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import NamedTuple
 
 import numpy as np
 import numpy.typing as npt
@@ -11,7 +10,8 @@ from ..core import Unit
 from .resonators import ModalResonator
 
 
-class Point(NamedTuple):
+@dataclass(frozen=True, slots=True)
+class Point:
     """
     A data value object that uniquely identifies a spatially scaled point
     somewhere on a specific network network element.
@@ -21,6 +21,7 @@ class Point(NamedTuple):
     coords: Sequence[float]
 
 
+@dataclass(frozen=True, slots=True)
 class Tap(Point):
     """
     A data value object representing a spatial excitation (input) or pickup
@@ -60,7 +61,7 @@ class Connection:
     spring: Spring
 
 
-class ModalNetwork(Unit):
+class Network(Unit):
     r"""
     Mass-normalized (:math:`M = I`) modal network solver.
 
@@ -95,8 +96,6 @@ class ModalNetwork(Unit):
     in eq. (12).
     """
 
-    _kh = 0.5 * Unit._k
-
     def __init__(
         self,
         elements: Sequence[ModalResonator],
@@ -106,12 +105,14 @@ class ModalNetwork(Unit):
         eps0: float = 1e-3,
     ):
         self.elements = elements
+
+        self._offsets, self._total_modes = self.__compute_offsets()
+
         self.connections = connections
         self.inputs = inputs
         self.outputs = outputs
         self.eps0 = eps0
 
-        self._offsets, self._total_modes = self.__compute_offsets()
         self._C = self.__compute_C()
         self._omega = self.__compute_omega()
         self._omega2 = self._omega**2
@@ -130,6 +131,7 @@ class ModalNetwork(Unit):
         self._q_np1 = np.zeros(self.total_modes, dtype=np.float64)
         self._q_n = np.zeros(self.total_modes, dtype=np.float64)
         self._q_nm1 = np.zeros(self.total_modes, dtype=np.float64)
+        self._vq_n = np.zeros(self.total_modes, dtype=np.float64)
         self._psi_nh = np.sqrt(self.eps0)
 
         self._v_n = np.zeros(self.total_modes, dtype=np.float64)
@@ -219,7 +221,7 @@ class ModalNetwork(Unit):
     def total_modes(self) -> int:
         return self._total_modes
 
-    def tick(self, inputs: npt.NDArray[np.float64]) -> None:
+    def tick(self, inputs: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
         np.dot(self._Pi, inputs, out=self._fe_n)
 
         # 1. Connection displacements eta_n = Y^T q^n
@@ -282,8 +284,14 @@ class ModalNetwork(Unit):
 
         self._psi_nh += 0.5 * np.dot(self._v_n, self._tmp)
 
+        np.subtract(self._q_np1, self._q_n, out=self._vq_n)
+
+        self._vq_n *= self._sr
+
         self._q_nm1[:] = self._q_n
         self._q_n[:] = self._q_np1
+
+        return np.dot(self._Po, self._vq_n)
 
     r"""Interconnect two network elements.
 
@@ -327,7 +335,7 @@ class ModalNetwork(Unit):
             raise ValueError("Gamma must be strictly positive.")
         if connection.spring.beta < 0.0:
             raise ValueError("Beta must be non-negative.")
-        if 1 <= len(connection.connectables) <= 2:
+        if not 1 <= len(connection.connectables) <= 2:
             raise ValueError(
                 "Connections must contain between 1 and 2 connectable objects."
             )
@@ -343,7 +351,7 @@ class ModalNetwork(Unit):
         if len(connection.connectables) == 2:
             sb, eb = self._offsets[connection.connectables[1].element_index]
 
-            Yc[sb:eb] = self.elements[
+            Yc[sb:eb] -= self.elements[
                 connection.connectables[1].element_index
             ].evaluate_chi(connection.connectables[1].coords)
 
@@ -372,10 +380,10 @@ class ModalNetwork(Unit):
         return np.concatenate([element.omega for element in self.elements])
 
     def __compute_Mp(self) -> npt.NDArray[np.float64]:
-        return 1.0 + 0.5 * ModalNetwork._k * self._C
+        return 1.0 + 0.5 * self._k * self._C
 
     def __compute_Mm(self) -> npt.NDArray[np.float64]:
-        return 1.0 - 0.5 * ModalNetwork._k * self._C
+        return 1.0 - 0.5 * self._k * self._C
 
     def __create_tap_vector(self, taps: Tap | Sequence[Tap]) -> npt.NDArray[np.float64]:
         taps = [taps] if isinstance(taps, Tap) else list(taps)

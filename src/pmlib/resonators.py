@@ -29,6 +29,9 @@ class Resonator(Unit):
         sigma1: float = 1.0,
         M: float = 0.01,
     ):
+        if gamma == 0.0 and kappa == 0.0:
+            raise ValueError("Either gamma or kappa must be greater than 0.")
+
         self.gamma = gamma
         self.kappa = kappa
         self.sigma0 = sigma0
@@ -49,11 +52,8 @@ class Resonator(Unit):
 
     @gamma.setter
     def gamma(self, gamma: float):
-        if gamma < 0:
+        if gamma < 0.0:
             raise ValueError("Gamma must be non-negative.")
-
-        if gamma == 0.0 and self.kappa == 0.0:
-            raise ValueError("Either gamma or kappa must be greater than 0.")
 
         self._gamma = gamma
 
@@ -63,11 +63,8 @@ class Resonator(Unit):
 
     @kappa.setter
     def kappa(self, kappa: float):
-        if kappa < 0:
+        if kappa < 0.0:
             raise ValueError("Kappa must be non-negative.")
-
-        if self.gamma == 0.0 and kappa == 0.0:
-            raise ValueError("Either gamma or kappa must be greater than 0.")
 
         self._kappa = kappa
 

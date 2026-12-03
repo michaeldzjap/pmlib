@@ -20,7 +20,7 @@ build-backend = "hatchling.build"
 dev = [
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
-    "ruff>=0.17.5",
+    "ruff>=0.17.6",
     "scipy-stubs>=1.18.1.1",
     "ty>=1.0.0",
 ]

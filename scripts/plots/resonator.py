@@ -7,17 +7,15 @@
 # ///
 """Linear stiff string plot."""
 
+from collections.abc import Iterable
 from math import log, pi, sqrt
 
 import matplotlib.animation as ani
 import matplotlib.pyplot as plt
 import numpy as np
-
-from collections.abc import Iterable
 from matplotlib.artist import Artist
 
 from pmlib.fdm.resonators import BoundaryCondition, Endpoint, LinearResonator1D
-
 
 # Global parameters
 SR = 44100  # sample rate (Hz)

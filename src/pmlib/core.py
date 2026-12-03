@@ -9,8 +9,9 @@ class Unit(ABC):
     inherit.
     """
 
-    _sr = 44100
-    _k = 1.0 / _sr
+    _sr: int = 44100
+    _k: float = 1.0 / _sr
+    _kh: float = 0.5 * _k
 
     @classmethod
     def sample_rate(cls, value: int) -> None:
@@ -32,3 +33,4 @@ class Unit(ABC):
 
         cls._sr = value
         cls._k = 1.0 / value
+        cls._kh = 0.5 * cls._k
