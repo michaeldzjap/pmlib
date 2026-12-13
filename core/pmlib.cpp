@@ -204,10 +204,59 @@ namespace pmlib {
 
     Network::Network(
         double eps0, double sample_rate, int oversample_factor, std::pmr::memory_resource* mr
-    ) : eps0_(detail::clamp(eps0, 1e-18, 1e6, 1e-3)),
+    ) : mr_(mr ? mr : std::pmr::get_default_resource()),
+        eps0_(detail::clamp(eps0, 1e-18, 1e6, 1e-3)),
         oversample_factor_(std::clamp(oversample_factor, 1, 32)),
         rate_(sample_rate),
         oversampled_rate_(rate_.value * static_cast<double>(oversample_factor_)),
-        mr_(mr) {}
+        elements_(mr),
+        connections_(mr),
+        offsets_(mr) {}
+
+    std::size_t Network::add_element(const Specification1D& spec) {
+        elements_.emplace_back(make_element<LinearResonator1D>(spec, oversampled_rate_));
+
+        return elements_.size() - 1;
+    }
+
+    std::size_t Network::add_element(const Specification2D& spec) {
+        elements_.emplace_back(make_element<LinearResonator2D>(spec, oversampled_rate_));
+
+        return elements_.size() - 1;
+    }
+
+    std::size_t Network::add_connection(Point1D a, Spring spring) {
+        connections_.push_back({a, std::nullopt, spring.sanitized()});
+
+        return connections_.size() - 1;
+    }
+
+    std::size_t Network::add_connection(Point2D a, Spring spring) {
+        connections_.push_back({a, std::nullopt, spring.sanitized()});
+
+        return connections_.size() - 1;
+    }
+
+    std::size_t Network::add_connection(Point1D a, Point1D b, Spring spring) {
+        connections_.push_back({a, b, spring.sanitized()});
+
+        return connections_.size() - 1;
+    }
+
+    std::size_t Network::add_connection(Point1D a, Point2D b, Spring spring) {
+        connections_.push_back({a, b, spring.sanitized()});
+
+        return connections_.size() - 1;
+    }
+
+    std::size_t Network::add_connection(Point2D a, Point1D b, Spring spring) {
+        return add_connection(b, a, spring);
+    }
+
+    std::size_t Network::add_connection(Point2D a, Point2D b, Spring spring) {
+        connections_.push_back({a, b, spring.sanitized()});
+
+        return connections_.size() - 1;
+    }
 
 } // namespace pmlib

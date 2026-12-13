@@ -8,9 +8,11 @@
 #include <memory>
 #include <memory_resource>
 #include <new>
+#include <optional>
 #include <span>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace pmlib {
@@ -398,6 +400,7 @@ namespace pmlib {
          * @brief Add a 1D element (string, bar, beam) to the network.
          *
          * @param spec The 1D resonator specification.
+         * @return The index of the added element.
          */
         std::size_t add_element(const Specification1D& spec);
 
@@ -405,10 +408,93 @@ namespace pmlib {
          * @brief Add a 2D element (membrane, plate) to the network.
          *
          * @param spec The 2D resonator specification.
+         * @return The index of the added element.
          */
         std::size_t add_element(const Specification2D& spec);
 
+        /**
+         * @bried Add a ground connection (i.e. fixed reference frame).
+         *
+         * @param a The connection point on the 1D resonator element.
+         * @param spring The spring acting as the connection.
+         * @return The index of the added connection.
+         */
+        std::size_t add_connection(Point1D a, Spring spring);
+
+        /**
+         * @bried Add a ground connection (i.e. fixed reference frame).
+         *
+         * @param a The connection point on the 2D resonator element.
+         * @param spring The spring acting as the connection.
+         * @return The index of the added connection.
+         */
+        std::size_t add_connection(Point2D a, Spring spring);
+
+        /**
+         * @bried Add a connection between two 1D resonator network elements.
+         *
+         * @param a The connection point on the first 1D resonator element.
+         * @param b The connection point on the second 1D resonator element.
+         * @param Spring The spring acting as the connection.
+         * @return The index of the added connection.
+         */
+        std::size_t add_connection(Point1D a, Point1D b, Spring spring);
+
+        /**
+         * @bried Add a connection between a 1D and 2D resonator network element.
+         *
+         * @param a The connection point on the 1D resonator element.
+         * @param b The connection point on the 2D resonator element.
+         * @param Spring The spring acting as the connection.
+         * @return The index of the added connection.
+         */
+        std::size_t add_connection(Point1D a, Point2D b, Spring spring);
+
+        /**
+         * @bried Add a connection between a 2D and 1D resonator network element.
+         *
+         * @param a The connection point on the 2D resonator element.
+         * @param b The connection point on the 1D resonator element.
+         * @param Spring The spring acting as the connection.
+         * @return The index of the added connection.
+         */
+        std::size_t add_connection(Point2D a, Point1D b, Spring spring);
+
+        /**
+         * @bried Add a connection between two 2D resonator network elements.
+         *
+         * @param a The connection point on the first 2D resonator element.
+         * @param b The connection point on the second 2D resonator element.
+         * @param Spring The spring acting as the connection.
+         * @return The index of the added connection.
+         */
+        std::size_t add_connection(Point2D a, Point2D b, Spring spring);
+
     private:
+        using ConnectionPoint = std::variant<Point1D, Point2D>;
+
+        struct Connection {
+            ConnectionPoint a{};
+            std::optional<ConnectionPoint> b{};
+            Spring spring{};
+        };
+
+        template <typename T, typename ...Args>
+        std::unique_ptr<T, PmrDeleter<T>> make_element(Args&&... ags) {
+            auto* raw = static_cast<T*>(mr_->allocate(sizeof(T), alignof(T)));
+
+            try {
+                return {
+                    std::construct_at(raw, std::forward<Args>(args)..., mr_),
+                    PmrDeleter<T>{mr_, sizeof(T), alignof(T)}
+                };
+            } catch (...) {
+                mr_->deallocate(raw, sizeof(T), alignof(T));
+
+                throw;
+            }
+        }
+
         double eps0_{1e-3};
         SampleRate rate_;
         SampleRate oversampled_rate_;
@@ -416,6 +502,7 @@ namespace pmlib {
         std::pmr::memory_resource* mr_;
 
         std::pmr::vector<std::unique_ptr<ModalResonator, PmrDeleter<ModalResonator>>> elements_;
+        std::pmr::vector<Connection> connections_;
         std::pmr::vector<std::pair<std::size_t, std::size_t>> offsets_;
     };
 
