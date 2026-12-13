@@ -1,0 +1,483 @@
+#pragma once
+
+#include <algorithm>
+#include <bit>
+#include <concepts>
+#include <cstddef>
+#include <limits>
+#include <memory>
+#include <memory_resource>
+#include <new>
+#include <span>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+namespace pmlib {
+
+    namespace detail {
+
+        [[nodiscard]] double clamp(double v, double lo, double hi, double fallback) noexcept {
+            if (! (v >= -1e18 && v <= 1e18)) {
+                return fallback;
+            }
+
+            return std::clamp(v, lo, hi);
+        }
+
+    }
+
+    inline constexpr std::size_t kSimdAlignment = 64;   // 512-bit register / cache line
+    inline constexpr std::size_t kSimdDoubleLanes = kSimdAlignment / sizeof(double);   // 8
+
+    static_assert(std::has_single_bit(kSimdDoubleLanes), "kSimdDoubleLanes must be a power of two.");
+
+    /**
+     * @brief Round the argument "n" up to the nearest multiple of 8.
+     *
+     * Examples:
+     * n = 0 -> 0
+     * n = 1 -> 8
+     * n = 7 -> 8
+     * n = 8 -> 8
+     * n = 9 -> 16
+     *
+     * @param[in] n The integer to round up.
+     * @return The rounded up result.
+     */
+    [[nodiscard]] constexpr std::size_t round_up_to_simd_width(std::size_t n) noexcept {
+        return (n + kSimdDoubleLanes - 1) & ~(kSimdDoubleLanes - 1);
+    }
+
+    /**
+     * @brief Standard C++23 standalone aligned polymorphic allocator.
+     */
+    template <typename T, std::size_t Alignment = kSimdAlignment>
+    class AlignedPmrAllocator : public std::pmr::polymorphic_allocator<T> {
+        static_assert(std::has_single_bit(Alignment) && Alignment >= alignof(T), "Alignment must be a power of two >= alignof(T).");
+
+    public:
+        using value_type = T;
+
+        AlignedPmrAllocator() noexcept : mr_(std::pmr::get_default_resource()) {}
+        AlignedPmrAllocator(std::pmr::memory_resource* mr) noexcept : mr_(mr ? mr : std::pmr::get_default_resource()) {}
+
+        template <typename U>
+        AlignedPmrAllocator(const AlignedPmrAllocator<U, Alignment>& other) noexcept : mr_(other.resource()) {}
+
+        [[nodiscard]] constexpr std::size_t max_size() const noexcept {
+            return std::numeric_limits<std::size_t>::max() / sizeof(T);
+        }
+
+        [[nodiscard]] T* allocate(std::size_t n) {
+            if (n > max_size()) {
+                throw std::bad_array_new_length();
+            }
+
+            return static_cast<T*>(mr_->allocate(n * sizeof(T), Alignment));
+        }
+
+        void deallocate(T* p, std::size_t n) noexcept {
+            mr_->deallocate(p, n * sizeof(T), Alignment);
+        }
+
+        [[nodiscard]] AlignedPmrAllocator select_on_container_copy_construction() const noexcept {
+            return AlignedPmrAllocator{}; // Follows std::pmr semantics: copies use default resource
+        }
+
+        [[nodiscard]] std::pmr::memory_resource* resource() const noexcept { return mr_; }
+
+    private:
+        std::pmr::memory_resource* mr_;
+    };
+
+    template <typename T1, std::size_t A1, typename T2, std::size_t A2>
+    [[nodiscard]] bool operator==(const AlignedPmrAllocator<T1, A1>& lhs, const AlignedPmrAllocator<T2, A2>& rhs) noexcept {
+        return *lhs.resource() == *rhs.resource();
+    }
+
+    template <typename T, std::size_t Alignment = kSimdAlignment>
+    using AlignedVector = std::vector<T, AlignedPmrAllocator<T, Alignment>>;
+
+    template <typename T>
+    struct PmrDeleter {
+        static_assert(! std::is_array_v<T>, "PmrDeleter does not support array types.");
+
+        std::pmr::memory_resource* mr{std::pmr::get_default_resource()};
+        std::size_t size{sizeof(T)};
+        std::size_t align{alignof(T)};
+
+        PmrDeleter() = default;
+        PmrDeleter(std::pmr::memory_resource* r, std::size_t s = sizeof(T), std::size_t a = alignof(T)) noexcept
+            : mr(r ? r : std::pmr::get_default_resource()), size(s), align(a) {}
+
+        template <typename U> requires std::convertible_to<U*, T*>
+        PmrDeleter(const PmrDeleter<U>& other) noexcept : mr(other.mr), size(other.size), align(other.align) {}
+
+        void operator()(T* p) const noexcept {
+            if (! p) return;
+
+            p->~T();
+            mr->deallocate(p, size, align);
+        }
+    };
+
+    /**
+     * @brief Parameters for describing a resonator.
+     */
+    struct Specification {
+        /**
+         * Spatially scaled wave speed (@f$ \text{s}^{-1} @f$):
+         * - 1D @f$ \gamma = \frac{c}{L} = \sqrt{\frac{T_0}{\rho A L^2}} @f$
+         * - 2D @f$ \gamma = \frac{c}{\sqrt{L_x L_y}} = \sqrt{\frac{T_0}{\rho A L_x L_y}} @f$
+         */
+        double gamma{100.0};
+
+        /**
+         * Spatially scaled stiffness coefficient (@f$ \text{s}^{-1} @f$):
+         * - 1D @f$ \kappa = \sqrt{\frac{EI}{\rho A L^4}} @f$
+         * - 2D @f$ \kappa = \sqrt{\frac{D}{\rho H L_x^2 L_y^2}} = \sqrt{\frac{E H^3}{12 (1 - \nu^2) \rho H L_x^2 L_y^2}} @f$
+         */
+        double kappa{0.3};
+
+        /**
+         * Frequency independent damping constant @f$ \sigma_0 @f$ (@f$ \text{s}^{-1} @f$).
+         */
+        double sigma0{1.2};
+
+        /**
+         * Frequency dependent damping constant @f$ \sigma_1 @f$ (@f$ \text{s}^{-1} @f$).
+         */
+        double sigma1{3e-5};
+
+        /**
+         * Total mass @f$ M = \rho A L @f$ in 1D, @f$ M = \rho H L_x L_y @f$ in 2D (@f$ \text{kg} @f$) of the resonator.
+         */
+        double mass{0.0023};
+
+        /**
+         * Maximum number of modes to retain.
+         */
+        std::size_t max_modes{150};
+
+        [[nodiscard]] constexpr Specification sanitized() const noexcept {
+            double gamma_clamped = detail::clamp(gamma, 0.0, 1e9, 200.0);
+            const double kappa_clamped = detail::clamp(kappa, 0.0, 1e9, 1.0);
+
+            if (gamma_clamped == 0.0 && kappa_clamped == 0.0) {
+                gamma_clamped = 200.0;
+            }
+
+            return Specification{
+                .gamma = gamma_clamped,
+                .kappa = kappa_clamped,
+                .sigma0 = detail::clamp(sigma0, 0.0, 1e6, 1.0),
+                .sigma1 = detail::clamp(sigma1, 0.0, 1e6, 1.0),
+                .mass = detail::clamp(mass, 1e-9, 1e6, 0.01),
+                .max_modes = std::clamp<std::size_t>(max_modes, 1, 100000),
+            };
+        }
+    };
+
+    /**
+     * @brief Parameters for describing a stiff, damped 1D resonator.
+     */
+    struct Specification1D : Specification {
+        [[nodiscard]] constexpr Specification1D sanitized() const noexcept {
+            return Specification1D{Specification::sanitized()};
+        }
+    };
+
+    /**
+     * @brief Parameters for describing a stiff, damped 2D resonator.
+     */
+    struct Specification2D : Specification {
+        /**
+         * Aspect ratio @f$ \epsilon = \frac{L_x}{L_y} @f$.
+         */
+        double eps{1.45};
+
+        [[nodiscard]] constexpr Specification2D sanitized() const noexcept {
+            return Specification2D{
+                Specification::sanitized(),
+                detail::clamp(eps, 1e-4, 1e4, 1.0),
+            };
+        }
+    };
+
+    /**
+     * @brief Parameters for describing a nonlinear spring used to connect 2 network elements.
+     */
+    struct Spring {
+        /**
+         * Stiffness coefficient @f$ K @f$ of the spring.
+         */
+        double K{1000.0};
+
+        /**
+         * Nonlinear exponent @f$ \gamma @f$.
+         */
+        double gamma{1.1};
+
+        /**
+         * Gap @f$ \beta @f$.
+         */
+        double beta{0.0};
+
+        [[nodiscard]] constexpr Spring sanitized() const noexcept {
+            return Spring{
+                .K = detail::clamp(K, 0.0, 1e15, 0.0),
+                .gamma = detail::clamp(gamma, 1e-6, 100.0, 1.1),
+                .beta = detail::clamp(beta, 0.0, 1e6, 0.0),
+            };
+        }
+    };
+
+    struct Point1D {
+        std::size_t element_idx{0};
+        double x{0.0};
+    };
+
+    struct Point2D {
+        std::size_t element_idx{0};
+        double x{0.0};
+        double y{0.0};
+    };
+
+    /**
+     * @brief Parameters for describing a tapping point on a network element.
+     */
+    struct Tap {
+        std::size_t element_idx{0};
+        double x{0.0};
+        double y{0.0};  // Ignored for 1D elements
+        double gain{1.0};
+    };
+
+    struct SampleRate {
+        double value{44100.0};
+        double time_step{1.0 / 44100.0};
+        double time_step_half{0.5 / 44100.0};
+
+        constexpr SampleRate() noexcept = default;
+
+        constexpr explicit SampleRate(double v) noexcept {
+            const double validated = (v > 0.0 && v < 705600.0) ? v : 44100.0;
+
+            value = validated;
+            time_step = 1.0 / validated;
+        }
+    };
+
+    /**
+     * @brief Abstract base class for a concrete modal resonator implementation.
+     */
+    class ModalResonator {
+    public:
+        static constexpr double kFreqMax = 22050.0;
+
+        ModalResonator(int dimension, const Specification& spec, SampleRate rate, std::pmr::memory_resource* mr = std::pmr::get_default_resource());
+
+        virtual ~ModalResonator() = default;
+
+        [[nodiscard]] int dimension() const noexcept { return dimension_; }
+        [[nodiscard]] std::size_t max_modes() const noexcept { return spec_.max_modes; }
+        [[nodiscard]] double sample_rate() const noexcept { return rate_.value; }
+
+    protected:
+        [[nodiscard]] double compute_omega_max() const noexcept;
+        [[nodiscard]] double compute_omega(double beta2) const noexcept;
+        [[nodiscard]] double compute_loss(double beta2) const noexcept;
+
+        int dimension_;
+        Specification spec_;
+        SampleRate rate_;
+
+        std::pmr::vector<double> omega_;
+        std::pmr::vector<double> loss_;
+        std::pmr::vector<double> beta2_;
+    };
+
+    /**
+     * @brief 1D linear resonator model.
+     *
+     * Models a linear stiff string or thin bar under simply supported boundary
+     * conditions.
+     */
+    class LinearResonator1D : public ModalResonator {
+    public:
+        static constexpr int kDimension = 1;
+
+        /**
+         * @brief Create a new 1D resonator instance.
+         *
+         * @param spec The 1D resonator specification.
+         * @param rate The sample rate specification (@f$ \text{Hz} @f$).
+         * @param mr The memory resource pointer.
+         */
+        LinearResonator1D(const Specification1D& spec = {}, SampleRate rate, std::pmr::memory_resource* mr = std::pmr::get_default_resource());
+
+        /**
+         * @brief Evaluate the mass-normalised eigenfunction chi.
+         *
+         * Evaluates the function @f$ \chi @f$ at spatially scaled coordinates
+         * within @f$ [0, 1] @f$.
+         *
+         * @param x The spatially scaled @f$ x @f$ coordinate in @f$ [0, 1] @f$.
+         * @param chi The view of the data structure in which the result will be placed.
+         */
+        void evaluate_chi(double x, std::span<double> out) const noexcept;
+
+    private:
+        void compute_modes();
+
+        std::pmr::vector<double> mu_;
+    };
+
+    /**
+     * @brief 2D linear resonator model.
+     *
+     * Models a linear thin plate or a membrane with stiffness under simply
+     * supported boundary conditions.
+     */
+    class LinearResonator2D : public ModalResonator {
+    public:
+        static constexpr int kDimension = 2;
+
+        /**
+         * @brief Create a new 2D resonator instance.
+         *
+         * @param spec The 2D resonator specification.
+         * @param rate The sample rate specification (@f$ \text{Hz} @f$).
+         * @param mr The memory resource pointer.
+         */
+        LinearResonator2D(const Specification2D& spec = {}, SampleRate rate, std::pmr::memory_resource* mr = std::pmr::get_default_resource());
+
+        /**
+         * @brief Evaluate the mass-normalised eigenfunction chi.
+         *
+         * Evaluates the function @f$ \chi @f$ at spatially scaled coordinates
+         * within @f$ [0, 1]^2 @f$.
+         *
+         * @param x The spatially scaled @f$ x @f$ coordinate in @f$ [0, 1]^2 @f$.
+         * @param y The spatially scaled @f$ y @f$ coordinate in @f$ [0, 1]^2 @f$.
+         * @param chi The view of the data structure in which the result will be placed.
+         */
+        void evaluate_chi(double x, double y, std::span<double> out) const noexcept;
+
+    private:
+        void compute_modes();
+        [[nodiscard]] double compute_beta2_max() const noexcept;
+        [[nodiscard]] std::pair<int, int> compute_m_max(double beta2_max) const noexcept;
+
+        double eps_;
+        std::pmr::vector<double> mu1_;
+        std::pmr::vector<double> mu2_;
+    };
+
+    /**
+     * @brief Mass-normalized (@f$ M = I @f$) modal network solver.
+     *
+     * Based on the model presented in "Real-Time Modal Synthesis of Nonlinearly
+     * Interconnected Networks" by Michele Ducceschi, Stefan Bilbao and Craig J.
+     * Webb (2023).
+     */
+    class Network {
+    public:
+        /**
+         * @brief Create a new network instance.
+         *
+         * @param eps0 The gauge constant @f$ \epsilon_0 @f$.
+         * @param sample_rate The original sample rate (@f$ \text{Hz} @f$).
+         * @param oversample_factor The oversample factor.
+         * @param mr The memory resource pointer.
+         */
+        Network(double eps0 = 1e-3, double sample_rate = 44100.0, int oversample_factor = 1, std::pmr::memory_resource* mr = std::pmr::get_default_resource());
+
+        /**
+         * @brief Add a 1D element (string, bar, beam) to the network.
+         *
+         * @param spec The 1D resonator specification.
+         */
+        std::size_t add_element(const Specification1D& spec);
+
+        /**
+         * @brief Add a 2D element (membrane, plate) to the network.
+         *
+         * @param spec The 2D resonator specification.
+         */
+        std::size_t add_element(const Specification2D& spec);
+
+    private:
+        double eps0_{1e-3};
+        SampleRate rate_;
+        SampleRate oversampled_rate_;
+        int oversample_factor_{1};
+        std::pmr::memory_resource* mr_;
+
+        std::pmr::vector<std::unique_ptr<ModalResonator, PmrDeleter<ModalResonator>>> elements_;
+        std::pmr::vector<std::pair<std::size_t, std::size_t>> offsets_;
+    };
+
+    /**
+     * @brief Polyphase FIR Decimator using a Kaiser window.
+     *
+     * Efficiently decimate a signal by an integer factor using polyphase
+     * decomposition in combination with a Kaiser window for a linear phase
+     * response of the lowpass filter.
+     */
+    class Decimator {
+    public:
+        /**
+         * @brief Create a new decimator instance.
+         *
+         * @param factor The decimation factor.
+         * @param taps_per_phase The number of taps to use per phase.
+         * @param beta The @f$ \beta @f$ paramater for the Kaiser window.
+         * @param mr The memory resource pointer.
+         */
+        Decimator(int factor, std::size_t channels, int taps_per_phase = 16, double beta = 8.5, std::pmr::memory_resource* mr = std::pmr::get_default_resource());
+
+        void reset() noexcept;
+
+    private:
+        int factor_;
+        std::size_t channels_;
+        int taps_per_phase_;
+        std::size_t write_pos_{0};
+
+        AlignedVector<double> taps_;
+        AlignedVector<double> history_;
+    };
+
+    /**
+     * @brief Polyphase FIR Interpolator using a Kaiser window.
+     *
+     * Efficiently interpolate a signal by an integer factor using polyphase
+     * decomposition in combination with a Kaiser window for a linear phase
+     * response of the lowpass filter.
+     */
+    class Interpolator {
+    public:
+        /**
+         * @brief Create a new interpolator instance.
+         *
+         * @param factor The interpolation factor.
+         * @param taps_per_phase The number of taps to use per phase.
+         * @param beta The @f$ \beta @f$ paramater for the Kaiser window.
+         * @param mr The memory resource pointer.
+         */
+        Interpolator(int factor, std::size_t channels, int taps_per_phase, double beta = 8.5, std::pmr::memory_resource* mr = std::pmr::get_default_resource());
+
+        void reset() noexcept;
+    private:
+        int factor_;
+        std::size_t channels_;
+        int taps_per_phase_;
+        std::size_t write_pos_{0};
+
+        AlignedVector<double> taps_;
+        AlignedVector<double> history_;
+    };
+
+} // namespace pmlib

@@ -1,10 +1,3 @@
-# /// script
-# requires-python = ">=3.13"
-# dependencies = [
-#     "matplotlib",
-#     "pmlib @ file:///${PROJECT_ROOT}/"
-# ]
-# ///
 """Linear stiff string plot."""
 
 from collections.abc import Iterable
@@ -14,8 +7,11 @@ import matplotlib.animation as ani
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.artist import Artist
-
-from pmlib.fdm.resonators import BoundaryCondition, Endpoint, LinearResonator1D
+from src.pmlib.fdm.resonators import (
+    BoundaryCondition,
+    Endpoint,
+    LinearResonator1D,
+)
 
 # Global parameters
 SR = 44100  # sample rate (Hz)
@@ -92,4 +88,4 @@ def update(_: int) -> Iterable[Artist]:
 
 animation = ani.FuncAnimation(fig=fig, func=update, frames=40, interval=30)
 
-plt.show()
+fig.show()

@@ -2,8 +2,7 @@
 
 from numpy import array
 from numpy.testing import assert_array_equal
-
-from pmlib.utils.matrices import (
+from src.pmlib.utils.matrices import (
     biharmonic_matrix,
     fourth_difference_matrix,
     laplacian_matrix,

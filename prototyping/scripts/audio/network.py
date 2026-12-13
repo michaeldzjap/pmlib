@@ -4,10 +4,9 @@ import wave
 
 import numpy as np
 import numpy.typing as npt
-
 from pmlib.core import Unit
 from pmlib.modal.networks import Connection, Network, Point, Spring, Tap
-from pmlib.modal.resonators import LinearResonator1D, LinearResonator2D
+from pmlib.modal.resonators import LinearResonator1D, LinearResonator2D, ModalResonator
 
 # Global parameters
 SR = 44100  # sample rate (Hz)
@@ -17,7 +16,7 @@ SRO = SR * M
 Unit.sample_rate(SRO)
 
 duration = 6.0  # simulation duration (s)
-elements = [
+elements: list[ModalResonator] = [
     LinearResonator1D(
         gamma=110.0, kappa=0.3, sigma0=1.2, sigma1=3e-5, M=0.0023, max_modes=150
     ),
@@ -37,14 +36,14 @@ connections = [
             Point(element_index=0, coords=(0.92,)),
             Point(element_index=1, coords=(0.33, 0.37)),
         ],
-        spring=Spring(K=5e5, gamma=2.2, beta=0.0),
+        spring=Spring(K=5e7, gamma=2.2, beta=0.006),
     ),
-    Connection(
-        connectables=[
-            Point(element_index=0, coords=(0.12,)),
-        ],
-        spring=Spring(K=2e6, gamma=1.5, beta=2e-4),
-    ),
+    # Connection(
+    #     connectables=[
+    #         Point(element_index=0, coords=(0.12,)),
+    #     ],
+    #     spring=Spring(K=2e6, gamma=1.5, beta=2e-4),
+    # ),
 ]
 inputs = [Tap(element_index=0, coords=(0.27,), gain=1.0)]
 outputs = [

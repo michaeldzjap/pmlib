@@ -2,7 +2,6 @@
 name = "pmlib"
 version = "0.1.0"
 description = "A physical modelling library for building interconnected resonator networks"
-readme = "README.md"
 authors = [
     { name = "Michael Dzjaparidze" }
 ]
@@ -18,6 +17,7 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
+    "matplotlib>=3.11.2",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
@@ -31,5 +31,8 @@ python_files = "test_*.py"
 python_functions = "test_*"
 
 [tool.pyright]
+venvPath = "."
+venv = ".venv"
+extraPaths = ["src"]
 typeCheckingMode = "strict"
 reportUnknownMemberType = false
