@@ -124,6 +124,16 @@ namespace pmlib {
         }
     };
 
+    enum class Status {
+        Ok,
+        InvalidPoint,
+        InvalidSpecification,
+        InvalidTap,
+        InvalidTaps,
+        NoValidModes,
+        DimensionMismatch,
+    };
+
     /**
      * @brief Parameters for describing a resonator.
      */
@@ -246,13 +256,13 @@ namespace pmlib {
         double y{0.0};
     };
 
+    using Point = std::variant<Point1D, Point2D>;
+
     /**
      * @brief Parameters for describing a tapping point on a network element.
      */
     struct Tap {
-        std::size_t element_idx{0};
-        double x{0.0};
-        double y{0.0};  // Ignored for 1D elements
+        Point point{};
         double gain{1.0};
     };
 
@@ -283,6 +293,7 @@ namespace pmlib {
         virtual ~ModalResonator() = default;
 
         [[nodiscard]] int dimension() const noexcept { return dimension_; }
+        [[nodiscard]] std::size_t num_modes() const noexcept { return omega_.size(); }
         [[nodiscard]] std::size_t max_modes() const noexcept { return spec_.max_modes; }
         [[nodiscard]] double sample_rate() const noexcept { return rate_.value; }
 
@@ -413,7 +424,7 @@ namespace pmlib {
         std::size_t add_element(const Specification2D& spec);
 
         /**
-         * @bried Add a ground connection (i.e. fixed reference frame).
+         * @brief Add a ground connection (i.e. fixed reference frame).
          *
          * @param a The connection point on the 1D resonator element.
          * @param spring The spring acting as the connection.
@@ -422,7 +433,7 @@ namespace pmlib {
         std::size_t add_connection(Point1D a, Spring spring);
 
         /**
-         * @bried Add a ground connection (i.e. fixed reference frame).
+         * @brief Add a ground connection (i.e. fixed reference frame).
          *
          * @param a The connection point on the 2D resonator element.
          * @param spring The spring acting as the connection.
@@ -431,7 +442,7 @@ namespace pmlib {
         std::size_t add_connection(Point2D a, Spring spring);
 
         /**
-         * @bried Add a connection between two 1D resonator network elements.
+         * @brief Add a connection between two 1D resonator network elements.
          *
          * @param a The connection point on the first 1D resonator element.
          * @param b The connection point on the second 1D resonator element.
@@ -441,7 +452,7 @@ namespace pmlib {
         std::size_t add_connection(Point1D a, Point1D b, Spring spring);
 
         /**
-         * @bried Add a connection between a 1D and 2D resonator network element.
+         * @brief Add a connection between a 1D and 2D resonator network element.
          *
          * @param a The connection point on the 1D resonator element.
          * @param b The connection point on the 2D resonator element.
@@ -451,7 +462,7 @@ namespace pmlib {
         std::size_t add_connection(Point1D a, Point2D b, Spring spring);
 
         /**
-         * @bried Add a connection between a 2D and 1D resonator network element.
+         * @brief Add a connection between a 2D and 1D resonator network element.
          *
          * @param a The connection point on the 2D resonator element.
          * @param b The connection point on the 1D resonator element.
@@ -461,7 +472,7 @@ namespace pmlib {
         std::size_t add_connection(Point2D a, Point1D b, Spring spring);
 
         /**
-         * @bried Add a connection between two 2D resonator network elements.
+         * @brief Add a connection between two 2D resonator network elements.
          *
          * @param a The connection point on the first 2D resonator element.
          * @param b The connection point on the second 2D resonator element.
@@ -470,12 +481,55 @@ namespace pmlib {
          */
         std::size_t add_connection(Point2D a, Point2D b, Spring spring);
 
-    private:
-        using ConnectionPoint = std::variant<Point1D, Point2D>;
+        /**
+         * @brief Add multiple inputs.
+         *
+         * An input in the context of a resonator network is a signal that will
+         * act as an external force that injects energy into the system.
+         *
+         * @param taps The points where the inputs will be created.
+         * @return The index of the added inputs.
+         */
+        std::size_t add_input(std::span<const Tap> taps);
 
+        /**
+         * @brief Add an input.
+         *
+         * @param The point where the input will be created.
+         * @return The index of the added input.
+         */
+        std::size_t add_input(Tap tap);
+
+        /**
+         * @brief Add multiple outputs.
+         *
+         * An output in the context of a resonator network is a point on one of
+         * the network elements that will serve as an audio output.
+         *
+         * @param taps The points where the outputs will be created.
+         * @return The index of the added outputs.
+         */
+        std::size_t add_output(std::span<const Tap> taps);
+
+        /**
+         * @brief Add an output.
+         *
+         * @param The point where the output will be created.
+         * @return The index of the added output.
+         */
+        std::size_t add_output(Tap tap);
+
+        /**
+         * @brief Attempt to finalize the construction of the nework.
+         *
+         * @return The network status
+         */
+        [[nodiscard]] Status finalize();
+
+    private:
         struct Connection {
-            ConnectionPoint a{};
-            std::optional<ConnectionPoint> b{};
+            Point a{};
+            std::optional<Point> b{};
             Spring spring{};
         };
 
@@ -495,6 +549,9 @@ namespace pmlib {
             }
         }
 
+        std::optional<std::size_t> compute_offsets();
+        Status validate() const;
+
         double eps0_{1e-3};
         SampleRate rate_;
         SampleRate oversampled_rate_;
@@ -504,6 +561,9 @@ namespace pmlib {
         std::pmr::vector<std::unique_ptr<ModalResonator, PmrDeleter<ModalResonator>>> elements_;
         std::pmr::vector<Connection> connections_;
         std::pmr::vector<std::pair<std::size_t, std::size_t>> offsets_;
+
+        std::pmr::vector<std::pmr::vector<Tap>> inputs_;
+        std::pmr::vector<std::pmr::vector<Tap>> outputs_;
     };
 
     /**

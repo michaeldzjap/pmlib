@@ -1,6 +1,7 @@
 #include "pmlib.hpp"
 
 #include <cmath>
+#include <functional>
 #include <numbers>
 #include <stdexcept>
 
@@ -9,6 +10,28 @@ namespace pmlib {
     namespace {
         constexpr double kPi = std::numbers::pi_v<double>;
         constexpr double k2Pi = 2.0 * std::numbers::pi_v<double>;
+
+        [[nodiscard]] std::size_t element_idx(const pmlib::Point& pt) noexcept {
+            return std::visit([](const auto& p) noexcept { return p.element_idx; }, pt);
+        }
+
+        // Combines multiple lambdas into a single overloaded callable for std::visit.
+        //
+        // Example:
+        //   auto fn = overloaded{
+        //       [](int i)    { return i * 2; },
+        //       [](double d) { return d * 0.5; }
+        //   };
+        //
+        // Equivalent generated type:
+        //   struct Fn {
+        //       auto operator()(int i)    const { return i * 2; }
+        //       auto operator()(double d) const { return d * 0.5; }
+        //   };
+        template <class... Ts>
+        struct make_visitor : Ts... {
+            using Ts::operator()...;
+        };
     } // namespace
 
     // -------------------------------------------------------------------------
@@ -257,6 +280,120 @@ namespace pmlib {
         connections_.push_back({a, b, spring.sanitized()});
 
         return connections_.size() - 1;
+    }
+
+    std::size_t Network::add_input(std::span<const Tap> taps) {
+        std::pmr::vector<Tap> inputs(taps.begin(), taps.end(), mr_);
+
+        inputs_.push_back(inputs);
+
+        return inputs_.size() - 1;
+    }
+
+    std::size_t Network::add_input(Tap tap) {
+        return add_input(std::span<const Tap>(&tap, 1));
+    }
+
+    std::size_t Network::add_output(std::span<const Tap> taps) {
+        std::pmr::vector<Tap> outputs(taps.begin(), taps.end(), mr_);
+
+        outputs_.push_back(outputs);
+
+        return outputs_.size() - 1;
+    }
+
+    std::size_t Network::add_output(Tap tap) {
+        return add_output(std::span<const Tap>(&tap, 1));
+    }
+
+    Status Network::finalize() {
+        if (elements_.empty()) {
+            return Status::InvalidSpecification;
+        }
+
+        const auto total = compute_offsets();
+
+        if (! total) {
+            return Status::NoValidModes;
+        }
+
+        if (const Status status = validate(); status != Status::Ok) {
+            return status;
+        }
+
+        return Status::Ok;
+    }
+
+    std::optional<std::size_t> Network::compute_offsets() {
+        offsets_.clear();
+        offsets_.reserve(elements_.size());
+
+        std::size_t cursor = 0;
+
+        for (const auto& element : elements_) {
+            const std::size_t nm = element->num_modes();
+
+            if (nm == 0) {
+                return std::nullopt;
+            }
+
+            offsets_.emplace_back(cursor, cursor + nm);
+
+            cursor += nm;
+        }
+
+        return cursor;
+    }
+
+    Status Network::validate() const {
+        auto validate_point = [this](const Point& pt) -> Status {
+            const std::size_t idx = element_idx(pt);
+
+            if (idx >= elements_.size()) {
+                return Status::InvalidPoint;
+            }
+
+            const int dimension = elements_[idx]->dimension();
+
+            return std::visit(make_visitor{
+                [dimension](const Point1D&) noexcept { return dimension == 1 ? Status::Ok : Status::DimensionMismatch; },
+                [dimension](const Point2D&) noexcept { return dimension == 2 ? Status::Ok : Status::DimensionMismatch; },
+            }, pt);
+        };
+
+        auto validate_channels = [&](const auto& channels) -> Status {
+            for (const auto& taps : channels) {
+                if (taps.empty()) {
+                    return Status::InvalidTaps;
+                }
+
+                for (const auto& tap : taps) {
+                    if (const Status status = validate_point(tap.point); status != Status::Ok) {
+                        return status;
+                    }
+                }
+            }
+
+            return Status::Ok;
+        };
+
+        for (const auto& channels : {std::cref(inputs_), std::cref(outputs_)}) {
+            if (const Status status = validate_channels(channels.get()); status != Status::Ok) {
+                return status;
+            }
+        }
+
+        for (const auto& connection : connections_) {
+            if (const Status status = validate_point(connection.a); status != Status::Ok) {
+                return status;
+            }
+
+            if (connection.b) {
+                if (const Status status = validate_point(*connection.b); status != Status::Ok) {
+                    return status;
+                }
+            }
+        }
     }
 
 } // namespace pmlib
