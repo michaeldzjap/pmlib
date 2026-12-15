@@ -327,7 +327,24 @@ namespace pmlib {
         compute_coefficients();
         build_matrices();
 
-        // TODO: initialize interpolator + decimator
+        const std::size_t ni = inputs_.size();
+        const std::size_t no = outputs_.size();
+
+        in_.assign(ni, 0.0);
+        out_.assign(no, 0.0);
+
+        auto init_resampler = [this](auto& opt, std::size_t num_channels) {
+            if (oversample_factor_ > 1 && num_channels > 0) {
+                opt.emplace(oversample_factor_, num_channels, 16, 8.5, mr_);
+
+                return;
+            }
+
+            opt = std::nullopt;
+        };
+
+        init_resampler(interpolator_, ni);
+        init_resampler(decimator_, no);
 
         reset_state();
 
@@ -337,7 +354,8 @@ namespace pmlib {
     void Network::reset() noexcept {
         reset_state();
 
-        // TODO: reset interpolator + decimator
+        if (interpolator_) interpolator_->reset();
+        if (decimator_) decimator_->reset();
     }
 
     std::optional<std::size_t> Network::compute_offsets() {

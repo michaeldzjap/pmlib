@@ -282,6 +282,67 @@ namespace pmlib {
     };
 
     /**
+     * @brief Polyphase FIR Decimator using a Kaiser window.
+     *
+     * Efficiently decimate a signal by an integer factor using polyphase
+     * decomposition in combination with a Kaiser window for a linear phase
+     * response of the lowpass filter.
+     */
+    class Decimator {
+    public:
+        /**
+         * @brief Create a new decimator instance.
+         *
+         * @param factor The decimation factor.
+         * @param taps_per_phase The number of taps to use per phase.
+         * @param beta The @f$ \beta @f$ paramater for the Kaiser window.
+         * @param mr The memory resource pointer.
+         */
+        Decimator(int factor, std::size_t channels, int taps_per_phase = 16, double beta = 8.5, std::pmr::memory_resource* mr = std::pmr::get_default_resource());
+
+        void reset() noexcept;
+
+    private:
+        int factor_;
+        std::size_t channels_;
+        int taps_per_phase_;
+        std::size_t write_pos_{0};
+
+        AlignedVector<double> taps_;
+        AlignedVector<double> history_;
+    };
+
+    /**
+     * @brief Polyphase FIR Interpolator using a Kaiser window.
+     *
+     * Efficiently interpolate a signal by an integer factor using polyphase
+     * decomposition in combination with a Kaiser window for a linear phase
+     * response of the lowpass filter.
+     */
+    class Interpolator {
+    public:
+        /**
+         * @brief Create a new interpolator instance.
+         *
+         * @param factor The interpolation factor.
+         * @param taps_per_phase The number of taps to use per phase.
+         * @param beta The @f$ \beta @f$ paramater for the Kaiser window.
+         * @param mr The memory resource pointer.
+         */
+        Interpolator(int factor, std::size_t channels, int taps_per_phase, double beta = 8.5, std::pmr::memory_resource* mr = std::pmr::get_default_resource());
+
+        void reset() noexcept;
+    private:
+        int factor_;
+        std::size_t channels_;
+        int taps_per_phase_;
+        std::size_t write_pos_{0};
+
+        AlignedVector<double> taps_;
+        AlignedVector<double> history_;
+    };
+
+    /**
      * @brief Abstract base class for a concrete modal resonator implementation.
      */
     class ModalResonator {
@@ -618,67 +679,11 @@ namespace pmlib {
         AlignedVector<double> g_;       // The size @f$ N_c @f$ vector @f$ g^{( \nu )} = \frac{\partial \psi}{\partial \eta^{( \nu )}} @f$
         AlignedVector<double> pi_;      // The @f$ M \times N_i @f$ inpit projection matrix @f$ P_i @f$, arranged as a vector of @f$ N_i @f$ stacked columns
         AlignedVector<double> po_;      // The @f$ N_o \times M @f$ output projection matrix @f$ P_o @f$, arranged as a vector of @f$ N_o @f$ stacked columns
-    };
 
-    /**
-     * @brief Polyphase FIR Decimator using a Kaiser window.
-     *
-     * Efficiently decimate a signal by an integer factor using polyphase
-     * decomposition in combination with a Kaiser window for a linear phase
-     * response of the lowpass filter.
-     */
-    class Decimator {
-    public:
-        /**
-         * @brief Create a new decimator instance.
-         *
-         * @param factor The decimation factor.
-         * @param taps_per_phase The number of taps to use per phase.
-         * @param beta The @f$ \beta @f$ paramater for the Kaiser window.
-         * @param mr The memory resource pointer.
-         */
-        Decimator(int factor, std::size_t channels, int taps_per_phase = 16, double beta = 8.5, std::pmr::memory_resource* mr = std::pmr::get_default_resource());
-
-        void reset() noexcept;
-
-    private:
-        int factor_;
-        std::size_t channels_;
-        int taps_per_phase_;
-        std::size_t write_pos_{0};
-
-        AlignedVector<double> taps_;
-        AlignedVector<double> history_;
-    };
-
-    /**
-     * @brief Polyphase FIR Interpolator using a Kaiser window.
-     *
-     * Efficiently interpolate a signal by an integer factor using polyphase
-     * decomposition in combination with a Kaiser window for a linear phase
-     * response of the lowpass filter.
-     */
-    class Interpolator {
-    public:
-        /**
-         * @brief Create a new interpolator instance.
-         *
-         * @param factor The interpolation factor.
-         * @param taps_per_phase The number of taps to use per phase.
-         * @param beta The @f$ \beta @f$ paramater for the Kaiser window.
-         * @param mr The memory resource pointer.
-         */
-        Interpolator(int factor, std::size_t channels, int taps_per_phase, double beta = 8.5, std::pmr::memory_resource* mr = std::pmr::get_default_resource());
-
-        void reset() noexcept;
-    private:
-        int factor_;
-        std::size_t channels_;
-        int taps_per_phase_;
-        std::size_t write_pos_{0};
-
-        AlignedVector<double> taps_;
-        AlignedVector<double> history_;
+        std::pmr::vector<double> in_;
+        std::pmr::vector<double> out_;
+        std::optional<Interpolator> interpolator_;
+        std::optional<Decimator> decimator_;
     };
 
 } // namespace pmlib
