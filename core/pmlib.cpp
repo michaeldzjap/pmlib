@@ -3,7 +3,7 @@
 #include <cmath>
 #include <functional>
 #include <numbers>
-#include <stdexcept>
+#include <ranges>
 
 namespace pmlib {
 
@@ -12,7 +12,7 @@ namespace pmlib {
         constexpr double k2Pi = 2.0 * std::numbers::pi_v<double>;
 
         [[nodiscard]] std::size_t element_idx(const pmlib::Point& pt) noexcept {
-            return std::visit([](const auto& p) noexcept { return p.element_idx; }, pt);
+            return std::visit([](const auto& p) noexcept { return p.idx; }, pt);
         }
 
         // Combines multiple lambdas into a single overloaded callable for std::visit.
@@ -321,7 +321,23 @@ namespace pmlib {
             return status;
         }
 
+        total_modes_ = *total;
+        padded_modes_ = round_up_to_simd_width(total_modes_);
+
+        compute_coefficients();
+        build_matrices();
+
+        // TODO: initialize interpolator + decimator
+
+        reset_state();
+
         return Status::Ok;
+    }
+
+    void Network::reset() noexcept {
+        reset_state();
+
+        // TODO: reset interpolator + decimator
     }
 
     std::optional<std::size_t> Network::compute_offsets() {
@@ -394,6 +410,124 @@ namespace pmlib {
                 }
             }
         }
+    }
+
+    void Network::compute_coefficients() {
+        const double k = oversampled_rate_.time_step;
+        const double kh = 0.5 * k;
+        const double k2 = k * k;
+
+        state_.assign(kNumStateSlices * padded_modes_, 0.0);
+
+        double* c1 = state_ptr(kC1);
+        double* c2 = state_ptr(kC2);
+        double* mp1 = state_ptr(kMp1);
+        double* mp2 = state_ptr(kMp2);
+
+        for (const auto& [element, range] : std::views::zip(elements_, offsets_)) {
+            const auto [start, end] = range;
+            const auto omega = element->omega();
+            const auto loss = element->loss();
+
+            for (std::size_t i = 0; i < (end - start); ++i) {
+                const std::size_t idx = start + i;
+
+                const double w = omega[idx];
+                const double l = loss[idx];
+
+                const double mp = 1.0 + kh * l;     // @f$ \mathbf{M}_{+} = \mathbf{I} + \frac{k}{2} \mathbf{C} @f$
+                const double mm = 1.0 - kh * l;     // @f$ \mathbf{M}_{-} = \mathbf{I} - \frac{k}{2} \mathbf{C} @f$
+                const double mpi = 1.0 / mp;        // @f$ \mathbf{M}_{+}^{-1} @f$
+
+                c1[idx] = mpi * (2.0 - k2 * w * w); // @f$ \mathbf{M}_{+}^{-1} (2 \mathbf{I} - k^2 \mathbf{\Omega}^2) @f$
+                c2[idx] = -mpi * mm;                // @f$ -\mathbf{M}_{+}^{-1} \mathbf{M}_{-}
+                mp1[idx] = kh * mpi;                // @f$ \frac{k}{2} \mathbf{M}_{+}^{-1} @f$
+                mp2[idx] = k2 * mpi;                // @f$ k^2 \mathbf{M}_{+}^{-1} @f$
+            }
+        }
+    }
+
+    void Network::build_matrices() {
+        std::pmr::vector<double> chi(padded_modes_, 0.0, mr_);
+
+        auto evaluate_chi = [this](const Point& pt, std::span<double> out) noexcept {
+            const auto& element = *elements_[element_idx(pt)];
+
+            std::visit(make_visitor{
+                [&element, out](const Point1D& p) noexcept {
+                    static_cast<const LinearResonator1D&>(element).evaluate_chi(p.x, out);
+                },
+                [&element, out](const Point2D& p) noexcept {
+                    static_cast<const LinearResonator2D&>(element).evaluate_chi(p.x, p.y, out);
+                },
+            }, pt);
+        };
+
+        auto build_channels = [&](const auto& channels, auto& v) {
+            v.assign(channels.size() * padded_modes_, 0.0);
+
+            double* slice = v.data();
+
+            for (const auto& taps : channels) {
+                for (const auto& tap : taps) {
+                    const auto [start, end] = offsets_[element_idx(tap.point)];
+                    const std::size_t nm = end - start;
+
+                    evaluate_chi(tap.point, {chi.data(), nm});
+
+                    for (std::size_t i = 0; i < nm; ++i) {
+                        slice[start + i] += tap.gain * chi[i];
+                    }
+                }
+
+                slice += padded_modes_;
+            }
+        };
+
+        const std::size_t num_connections = connections_.size();
+
+        y_.assign(num_connections * padded_modes_, 0.0);
+
+        double* yp = y_.data();
+
+        for (const auto& connection : connections_) {
+            const auto [sa, ea] = offsets_[element_idx(connection.a)];
+
+            evaluate_chi(connection.a, {yp, ea - sa});
+
+            if (connection.b) {
+                const auto [sb, eb] = offsets_[element_idx(*connection.b)];
+                const std::size_t nb = eb - sb;
+
+                evaluate_chi(*connection.b, {chi.data(), nb});
+
+                for (std::size_t i = 0; i < nb; ++i) {
+                    yp[sb + i] -= chi[i];
+                }
+            }
+
+            k_.push_back(connection.spring.K);
+            kn_.push_back(connection.spring.K / (connection.spring.gamma + 1.0));
+            gamma_.push_back(connection.spring.gamma);
+            beta_.push_back(connection.spring.beta);
+            g_.push_back(0.0);
+        }
+
+        for (auto* vector : {&k_, &kn_, &gamma_, &beta_, &g_}) {
+            vector->clear();
+            vector->reserve(num_connections);
+        }
+
+        build_channels(inputs_, pi_);
+        build_channels(outputs_, po_);
+    }
+
+    void Network::reset_state() noexcept {
+        if (padded_modes_ > 0) {
+            std::memset(state_ptr(kQ), 0, 4 * padded_modes_ * sizeof(double));
+        }
+
+        psi_ = std::sqrt(eps0_);
     }
 
 } // namespace pmlib

@@ -246,12 +246,12 @@ namespace pmlib {
     };
 
     struct Point1D {
-        std::size_t element_idx{0};
+        std::size_t idx{0}; // The index of the network element
         double x{0.0};
     };
 
     struct Point2D {
-        std::size_t element_idx{0};
+        std::size_t idx{0}; // The index of the network element
         double x{0.0};
         double y{0.0};
     };
@@ -296,6 +296,9 @@ namespace pmlib {
         [[nodiscard]] std::size_t num_modes() const noexcept { return omega_.size(); }
         [[nodiscard]] std::size_t max_modes() const noexcept { return spec_.max_modes; }
         [[nodiscard]] double sample_rate() const noexcept { return rate_.value; }
+
+        [[nodiscard]] std::span<const double> omega() const noexcept { return omega_; }
+        [[nodiscard]] std::span<const double> loss() const noexcept { return loss_; }
 
     protected:
         [[nodiscard]] double compute_omega_max() const noexcept;
@@ -526,12 +529,45 @@ namespace pmlib {
          */
         [[nodiscard]] Status finalize();
 
+        /**
+         * @brief Reset the network.
+         */
+        void reset() noexcept;
+
     private:
         struct Connection {
             Point a{};
             std::optional<Point> b{};
             Spring spring{};
         };
+
+        enum StateSlice : std::size_t {
+            kC1 = 0,
+            kC2,
+            kMp1,
+            kMp2,
+            kQ,
+            kQm1,
+            kQp1,
+            kVq,
+            kV,
+            kA,
+            kD,
+            kFe,
+            kNumStateSlices
+        };
+
+        [[nodsicard]] double* state_ptr(StateSlice slice) noexcept {
+            return std::assume_aligned<kSimdAlignment>(
+                state_.data() + static_cast<std::size_t>(slice) * padded_modes_
+            );
+        }
+
+        [[nodsicard]] const double* state_ptr(StateSlice slice) const noexcept {
+            return std::assume_aligned<kSimdAlignment>(
+                state_.data() + static_cast<std::size_t>(slice) * padded_modes_
+            );
+        }
 
         template <typename T, typename ...Args>
         std::unique_ptr<T, PmrDeleter<T>> make_element(Args&&... ags) {
@@ -551,6 +587,9 @@ namespace pmlib {
 
         std::optional<std::size_t> compute_offsets();
         Status validate() const;
+        void compute_coefficients();
+        void build_matrices();
+        void reset_state() noexcept;
 
         double eps0_{1e-3};
         SampleRate rate_;
@@ -564,6 +603,21 @@ namespace pmlib {
 
         std::pmr::vector<std::pmr::vector<Tap>> inputs_;
         std::pmr::vector<std::pmr::vector<Tap>> outputs_;
+
+        std::size_t total_modes_{0};
+        std::size_t padded_modes_{0};
+        double psi_{0.0};
+
+        AlignedVector<double> state_;
+
+        AlignedVector<double> y_;       // The @f$ M \times N_c @f$ matrix @f$ Y @f$, arranged as a vector of @f$ N_c @f$ stacked columns
+        AlignedVector<double> k_;       // The size @f$ N_c @f$ vector of spring stiffness coefficients @f$ K^{( \nu )} @f$
+        AlignedVector<double> kn_;      // The size @f$ N_c @f$ vector normalization and stiffness scaling coefficient @f$ \frac{K^{( \nu )}}{\gamma^{( \nu )} + 1} @f$
+        AlignedVector<double> gamma_;   // The size @f$ N_c @f$ vector of nonlinear exponents @f$ \gamma^{( \nu )} @f$
+        AlignedVector<double> beta_;    // The size @f$ N_c @f$ vector gap @f$ \beta^{( \nu )} @f$
+        AlignedVector<double> g_;       // The size @f$ N_c @f$ vector @f$ g^{( \nu )} = \frac{\partial \psi}{\partial \eta^{( \nu )}} @f$
+        AlignedVector<double> pi_;      // The @f$ M \times N_i @f$ inpit projection matrix @f$ P_i @f$, arranged as a vector of @f$ N_i @f$ stacked columns
+        AlignedVector<double> po_;      // The @f$ N_o \times M @f$ output projection matrix @f$ P_o @f$, arranged as a vector of @f$ N_o @f$ stacked columns
     };
 
     /**
