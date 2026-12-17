@@ -32,6 +32,78 @@ namespace pmlib {
         struct make_visitor : Ts... {
             using Ts::operator()...;
         };
+
+        template <typename Weights, typename ColFn>
+        void project_columns(std::size_t n, std::size_t num_columns, const Weights& weights, ColFn&& get_column, double* __restrict dst) noexcept {
+            bool initialized = false;
+
+            for (std::size_t i; i < num_columns; ++i) {
+                const double w = weights[i];
+
+                if (w == 0.0) continue;
+
+                if (! initialized) {
+                    simd::scale(n, w, get_column(i), dst);
+
+                    initialized = true;
+
+                    continue;
+                }
+
+
+                simd::axpy(n, w, get_column(i), dst);
+            }
+
+            if (! initialized) {
+                std::memset(dst, 0, n * sizeof(double));
+            }
+        };
+
+        namespace simd {
+
+            [[nodiscard]] double dot(std::size_t n, const double* __restrict a, const double* __restrict b) noexcept {
+                a = std::assume_aligned<kSimdAlignment>(a);
+                b = std::assume_aligned<kSimdAlignment>(b);
+
+                double sum = 0.0;
+
+                for (std::size_t m = 0; m < n; ++m) {
+                    sum += a[m] * b[m];
+                }
+
+                return sum;
+            }
+
+            void scale(std::size_t n, double a, const double* __restrict x, double* __restrict y) noexcept {
+                x = std::assume_aligned<kSimdAlignment>(x);
+                y = std::assume_aligned<kSimdAlignment>(y);
+
+                for (std::size_t m = 0; m < n; ++m) {
+                    y[m] = a * x[m];
+                }
+            }
+
+            void mul(std::size_t n, const double* __restrict a, const double* __restrict b, double* __restrict y) noexcept {
+                a = std::assume_aligned<kSimdAlignment>(a);
+                b = std::assume_aligned<kSimdAlignment>(b);
+                y = std::assume_aligned<kSimdAlignment>(y);
+
+                for (std::size_t m; m < n; ++m) {
+                    y[m] = a[m] * b[m];
+                }
+            }
+
+            void axpy(std::size_t n, double a, const double* __restrict x, double* __restrict y) noexcept {
+                x = std::assume_aligned<kSimdAlignment>(x);
+                y = std::assume_aligned<kSimdAlignment>(y);
+
+                for (std::size_t m; m < n; ++m) {
+                    y[m] += a * x[m];
+                }
+            }
+
+        } // namespace simd
+
     } // namespace
 
     // -------------------------------------------------------------------------
@@ -76,7 +148,7 @@ namespace pmlib {
         loss_.reserve(spec_.max_modes);
         beta2_.reserve(spec_.max_modes);
 
-        const double kh = 0.5 * rate_.time_step;
+        const double kh = rate_.time_step_half;
         const double omega_max = compute_omega_max();
 
         for (std::size_t i = 0; i <= spec_.max_modes; ++i) {
@@ -159,7 +231,7 @@ namespace pmlib {
 
         std::ranges::stable_sort(modes, [](const Mode& a, const Mode& b) { return a.omega < b.omega; });
 
-        const double kh = 0.5 * rate_.time_step;
+        const double kh = rate_.time_step_half;
         const double w_max = compute_omega_max();
         const std::size_t cap = std::min(spec_.max_modes, modes.size());
 
@@ -358,6 +430,64 @@ namespace pmlib {
         if (decimator_) decimator_->reset();
     }
 
+    void Network::tick(std::span<const double> inputs, std::span<double> outputs) noexcept {
+        const std::size_t n = padded_modes_;
+
+        if (n == 0) return;
+
+        double* q = state_ptr(kQ);
+        double* vq = state_ptr(kVq);
+        double* fe = state_ptr(kFe);
+
+        // 1 - External force vector @f$ \mathbf{f}_{e}^{n} = P_{i} f_e^{n} @f$
+        const std::size_t num_inputs = std::min(inputs_.size(), inputs.size());
+
+        project_columns(n, num_inputs, inputs, [this](std::size_t c) { return pi(c); }, fe);
+
+        // 2 - Connection displacements @f$ eta^{n} = Y^{T} q^{n} @f$
+        // 3 - Nonlinear potential phi_n and gradient g_n = dphi_n / sqrt(2 * phi_n)
+        const std::size_t num_connections = connections_.size();
+        double phi = 0.5 * eps0_;
+        bool any_spring_active = false;
+
+        for (std::size_t i = 0; i < num_connections; ++i) {
+            const double eta = simd::dot(n, y(i), q);
+            const double penetration = std::abs(eta) - beta_[i];
+
+            if (penetration > 0.0) {
+                const double pg = std::pow(penetration, gamma_[i]);
+                const double sgn = (eta > 0.0) ? 1.0 : -1.0;
+
+                phi += kn_[i] * (pg * penetration);
+                g_[i] = k_[i] * pg * sgn;   // @f$ \frac{\partial \phi}{\partial \eta^{(\nu)}} @f$
+
+                any_spring_active = true;
+            } else {
+                g_[i] = 0.0;
+            }
+        }
+
+        if (any_spring_active) {
+            // Normalize @f$ \frac{\partial \phi}{\partial \eta^{(\nu)}} @f$ by @f$ \frac{1}{\sqrt{2 \phi}} @f$ to obtain @f$ g^{n} @f$
+            const double norm = 1.0 / std::sqrt(2.0 * phi);
+
+            for (double& g : g_) {
+                g *= norm;
+            }
+
+            sav_advance();
+        } else {
+            linear_advance();
+        }
+
+        // 5 - Read out outputs  @f$ P_{o} \delta_{k+} q^{n} @f$
+        const std::size_t no = std::min(outputs_.size(), outputs.size());
+
+        for (std::size_t i = 0; i < no; ++i) {
+            outputs[i] = simd::dot(n, po(i), vq);
+        }
+    }
+
     std::optional<std::size_t> Network::compute_offsets() {
         offsets_.clear();
         offsets_.reserve(elements_.size());
@@ -432,7 +562,7 @@ namespace pmlib {
 
     void Network::compute_coefficients() {
         const double k = oversampled_rate_.time_step;
-        const double kh = 0.5 * k;
+        const double kh = oversampled_rate_.time_step_half;
         const double k2 = k * k;
 
         state_.assign(kNumStateSlices * padded_modes_, 0.0);
@@ -546,6 +676,80 @@ namespace pmlib {
         }
 
         psi_ = std::sqrt(eps0_);
+    }
+
+    void Network::sav_advance() noexcept {
+        const std::size_t n = padded_modes_;
+        const double kh = oversampled_rate_.time_step_half;
+        const double sr = oversampled_rate_.value;
+
+        const double* __restrict c1 = std::assume_aligned<kSimdAlignment>(state_ptr(kC1));
+        const double* __restrict c2 = std::assume_aligned<kSimdAlignment>(state_ptr(kC2));
+        const double* __restrict mp1 = std::assume_aligned<kSimdAlignment>(state_ptr(kMp1));
+        const double* __restrict mp2 = std::assume_aligned<kSimdAlignment>(state_ptr(kMp2));
+        double* __restrict qp1 = std::assume_aligned<kSimdAlignment>(state_ptr(kQp1));
+        double* __restrict q = std::assume_aligned<kSimdAlignment>(state_ptr(kQ));
+        double* __restrict qm1 = std::assume_aligned<kSimdAlignment>(state_ptr(kQm1));
+        double* __restrict vq = std::assume_aligned<kSimdAlignment>(state_ptr(kVq));
+        double* __restrict v = std::assume_aligned<kSimdAlignment>(state_ptr(kV));
+        double* __restrict a = std::assume_aligned<kSimdAlignment>(state_ptr(kA));
+        double* __restrict d = std::assume_aligned<kSimdAlignment>(state_ptr(kD));
+        double* __restrict fe = std::assume_aligned<kSimdAlignment>(state_ptr(kFe));
+
+        project_columns(n, connections_.size(), g_, [this](std::size_t c) { return y(c); }, v);
+
+        simd::mul(n, mp1, v, a);
+
+        const double sc = psi_ - 0.25 * simd::dot(n, v, qm1);
+
+        for (std::size_t m = 0; m < n; ++m) {
+            d[m] = c1[m] * q[m] + c2[m] * qm1[m] + mp2[m] * (fe[m] - sc * v[m]);
+        }
+
+        const double bd = kh * simd::dot(n, v, d);
+        const double ba = kh * simd::dot(n, v, a);
+        const double ss = bd / (1.0 + ba);
+
+        double* __restrict dq = fe; // Re-use dead fe buffer for @f$ q^{n + 1} - q^{n - 1} @f$
+
+        for (std::size_t m = 0; m < n; ++m) {
+            const double qn = d[m] - ss * a[m];
+            const double qc = q[m];
+            const double qp = qm1[m];
+
+            qp1[m] = qn;
+            dq[m] = qn - qp;
+            vq[m] = (qn - qc) * sr;
+            qm1[m] = qc;
+            q[m] = qn;
+        }
+
+        psi_ += 0.5 * simd::dot(n, v, dq);
+    }
+
+    void Network::linear_advance() noexcept {
+        const std::size_t n = padded_modes_;
+        const double sr = oversampled_rate_.value;
+
+        const double* __restrict c1 = std::assume_aligned<kSimdAlignment>(state_ptr(kC1));
+        const double* __restrict c2 = std::assume_aligned<kSimdAlignment>(state_ptr(kC2));
+        const double* __restrict mp2 = std::assume_aligned<kSimdAlignment>(state_ptr(kMp2));
+        const double* __restrict fe = std::assume_aligned<kSimdAlignment>(state_ptr(kFe));
+        double* __restrict qp1 = std::assume_aligned<kSimdAlignment>(state_ptr(kQp1));
+        double* __restrict q = std::assume_aligned<kSimdAlignment>(state_ptr(kQ));
+        double* __restrict qm1 = std::assume_aligned<kSimdAlignment>(state_ptr(kQm1));
+        double* __restrict vq = std::assume_aligned<kSimdAlignment>(state_ptr(kVq));
+
+        for (std::size_t m = 0; m < n; ++m) {
+            const double qc = q[m];
+            const double qp = qm1[m];
+            const double qn = c1[m] * qc + c2[m] * qp + mp2[m] * fe[m];
+
+            qp1[m] = qn;
+            qm1[m] = qc;
+            q[m] = qn;
+            vq[m] = (qn - qc) * sr;
+        }
     }
 
 } // namespace pmlib

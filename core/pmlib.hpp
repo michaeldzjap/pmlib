@@ -278,6 +278,7 @@ namespace pmlib {
 
             value = validated;
             time_step = 1.0 / validated;
+            time_step_half = 0.5 / validated;
         }
     };
 
@@ -595,6 +596,14 @@ namespace pmlib {
          */
         void reset() noexcept;
 
+        /**
+         * @brief Compute the network outputs for the current time instance.
+         *
+         * Also updates the network state so it can be used in the computations
+         * for the next time instance.
+         */
+        void tick(std::span<const double> inputs, std::span<double> outputs) noexcept;
+
     private:
         struct Connection {
             Point a{};
@@ -630,6 +639,30 @@ namespace pmlib {
             );
         }
 
+        [[nodiscard]] double* y(std::size_t i) noexcept {
+            return std::assume_aligned<kSimdAlignment>(y_.data() + i * padded_modes_);
+        }
+
+        [[nodiscard]] const double* y(std::size_t i) const noexcept {
+            return std::assume_aligned<kSimdAlignment>(y_.data() + i * padded_modes_);
+        }
+
+        [[nodiscard]] double* pi(std::size_t i) noexcept {
+            return std::assume_aligned<kSimdAlignment>(pi_.data() + i * padded_modes_);
+        }
+
+        [[nodiscard]] const double* pi(std::size_t i) const noexcept {
+            return std::assume_aligned<kSimdAlignment>(pi_.data() + i * padded_modes_);
+        }
+
+        [[nodiscard]] double* po(std::size_t i) noexcept {
+            return std::assume_aligned<kSimdAlignment>(po_.data() + i * padded_modes_);
+        }
+
+        [[nodiscard]] const double* po(std::size_t i) const noexcept {
+            return std::assume_aligned<kSimdAlignment>(po_.data() + i * padded_modes_);
+        }
+
         template <typename T, typename ...Args>
         std::unique_ptr<T, PmrDeleter<T>> make_element(Args&&... ags) {
             auto* raw = static_cast<T*>(mr_->allocate(sizeof(T), alignof(T)));
@@ -651,6 +684,8 @@ namespace pmlib {
         void compute_coefficients();
         void build_matrices();
         void reset_state() noexcept;
+        void sav_advance() noexcept;
+        void linear_advance() noexcept;
 
         double eps0_{1e-3};
         SampleRate rate_;
