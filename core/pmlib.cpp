@@ -11,6 +11,51 @@ namespace pmlib {
         constexpr double kPi = std::numbers::pi_v<double>;
         constexpr double k2Pi = 2.0 * std::numbers::pi_v<double>;
 
+        namespace simd {
+
+            [[nodiscard]] double dot(std::size_t n, const double* __restrict a, const double* __restrict b) noexcept {
+                a = std::assume_aligned<kSimdAlignment>(a);
+                b = std::assume_aligned<kSimdAlignment>(b);
+
+                double sum = 0.0;
+
+                for (std::size_t m = 0; m < n; ++m) {
+                    sum += a[m] * b[m];
+                }
+
+                return sum;
+            }
+
+            void scale(std::size_t n, double a, const double* __restrict x, double* __restrict y) noexcept {
+                x = std::assume_aligned<kSimdAlignment>(x);
+                y = std::assume_aligned<kSimdAlignment>(y);
+
+                for (std::size_t m = 0; m < n; ++m) {
+                    y[m] = a * x[m];
+                }
+            }
+
+            void mul(std::size_t n, const double* __restrict a, const double* __restrict b, double* __restrict y) noexcept {
+                a = std::assume_aligned<kSimdAlignment>(a);
+                b = std::assume_aligned<kSimdAlignment>(b);
+                y = std::assume_aligned<kSimdAlignment>(y);
+
+                for (std::size_t m; m < n; ++m) {
+                    y[m] = a[m] * b[m];
+                }
+            }
+
+            void axpy(std::size_t n, double a, const double* __restrict x, double* __restrict y) noexcept {
+                x = std::assume_aligned<kSimdAlignment>(x);
+                y = std::assume_aligned<kSimdAlignment>(y);
+
+                for (std::size_t m; m < n; ++m) {
+                    y[m] += a * x[m];
+                }
+            }
+
+        } // namespace simd
+
         [[nodiscard]] std::size_t element_idx(const pmlib::Point& pt) noexcept {
             return std::visit([](const auto& p) noexcept { return p.idx; }, pt);
         }
@@ -59,52 +104,170 @@ namespace pmlib {
             }
         };
 
-        namespace simd {
+        double bessel_i0(double x) noexcept {
+            double sum = 1.0;
+            double term = 1.0;
+            const double xh = 0.5 * x;
 
-            [[nodiscard]] double dot(std::size_t n, const double* __restrict a, const double* __restrict b) noexcept {
-                a = std::assume_aligned<kSimdAlignment>(a);
-                b = std::assume_aligned<kSimdAlignment>(b);
+            for (int k = 1; k < 25; ++k) {
+                const double r = xh / static_cast<double>(k);
 
-                double sum = 0.0;
+                term *= r * r;
+                sum += term;
 
-                for (std::size_t m = 0; m < n; ++m) {
-                    sum += a[m] * b[m];
-                }
-
-                return sum;
+                if (term < 1e-16 * sum) break;
             }
 
-            void scale(std::size_t n, double a, const double* __restrict x, double* __restrict y) noexcept {
-                x = std::assume_aligned<kSimdAlignment>(x);
-                y = std::assume_aligned<kSimdAlignment>(y);
+            return sum;
+        }
 
-                for (std::size_t m = 0; m < n; ++m) {
-                    y[m] = a * x[m];
-                }
+        void design_polyphase_taps(int factor, int num_taps, double beta, double gain, std::span<double> taps, std::pmr::memory_resource* mr) {
+            const int total = factor * num_taps;
+            const double m = static_cast<double>(total - 1);
+            const double fc = 0.45 / static_cast<double>(factor);
+            const double den = bessel_i0(beta);
+
+            std::pmr::vector<double> prototype(static_cast<std::size_t>(total), 0.0, mr);
+
+            double sum = 0.0;
+
+            for (int n = 0; n < total; ++n) {
+                const double x = static_cast<double>(n) - 0.5 * m;
+                const double sinc = (std::abs(x) < 1e-12) ? (2.0 * fc) : (std::sin(k2Pi * fc * x) / (kPi * x));
+                const double r = (2.0 * static_cast<double>(n) / m) - 1.0;
+                const double window = bessel_i0(beta * std::sqrt(std::max(0.0, 1.0 - r * r))) / den;
+
+                prototype[static_cast<std::size_t>(n)] = sinc * window;
+
+                sum += prototype[static_cast<std::size_t>(n)];
             }
 
-            void mul(std::size_t n, const double* __restrict a, const double* __restrict b, double* __restrict y) noexcept {
-                a = std::assume_aligned<kSimdAlignment>(a);
-                b = std::assume_aligned<kSimdAlignment>(b);
-                y = std::assume_aligned<kSimdAlignment>(y);
+            const double sc = gain / sum;
 
-                for (std::size_t m; m < n; ++m) {
-                    y[m] = a[m] * b[m];
+            for (int i = 0; i < factor; ++i) {
+                for (int j = 0; j < num_taps; ++j) {
+                    taps[static_cast<std::size_t>(i * num_taps + j)] = sc * prototype[static_cast<std::size_t>(j * factor + i)];
                 }
             }
-
-            void axpy(std::size_t n, double a, const double* __restrict x, double* __restrict y) noexcept {
-                x = std::assume_aligned<kSimdAlignment>(x);
-                y = std::assume_aligned<kSimdAlignment>(y);
-
-                for (std::size_t m; m < n; ++m) {
-                    y[m] += a * x[m];
-                }
-            }
-
-        } // namespace simd
+        }
 
     } // namespace
+
+    // -------------------------------------------------------------------------
+    // Decimator
+    // -------------------------------------------------------------------------
+
+    Decimator::Decimator(
+        int factor, std::size_t num_channels, int num_taps, double beta, std::pmr::memory_resource* mr
+    ) : factor_(std::clamp(factor, 2, 32)),
+        num_channels_(num_channels),
+        num_taps_(std::max(1, num_taps)),
+        taps_(static_cast<std::size_t>(factor * num_taps_), 0.0, mr),
+        history_(num_channels_ * static_cast<std::size_t>(num_taps_), 0.0, mr) {
+        design_polyphase_taps(factor_, num_taps_, beta, 1.0, taps_, mr);
+    }
+
+    void Decimator::reset() noexcept {
+        write_pos_ = 0;
+
+        std::ranges::fill(history_, 0.0);
+    }
+
+    void Decimator::push(int phase, std::span<const double> inputs) noexcept {
+        if (num_channels_ == 0) return;
+
+        const std::size_t nt = static_cast<std::size_t>(num_taps_);
+
+        if (phase == 0) {
+            write_pos_ = (write_pos_ + nt - 1) % nt;
+
+            for (std::size_t i = 0; i < num_channels_; ++i) {
+                history_[i * nt + write_pos_] = 0.0;
+            }
+        }
+
+        const std::size_t nc = std::min(num_channels_, inputs.size());
+        const double* taps = &taps_[static_cast<std::size_t>(phase) * nt];
+
+        for (std::size_t i = 0; i < nc; ++i) {
+            const double v = inputs[i];
+            double* history = &history[i * nt];
+
+            for (std::size_t j = 0; j < nt; ++j) {
+                const std::size_t slot = (write_pos_ + j) % nt;
+
+                history[slot] += taps[j] * v;
+            }
+        }
+    }
+
+    void Decimator::pull(std::span<double> outputs) const noexcept {
+        if (num_channels_ == 0) return;
+
+        const std::size_t no = std::min(num_channels_, outputs.size());
+        const std::size_t nt = static_cast<std::size_t>(num_taps_);
+
+        for (std::size_t i = 0; i < no; ++i) {
+            outputs[i] = history_[i * nt + write_pos_];
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Interpolator
+    // -------------------------------------------------------------------------
+
+    Interpolator::Interpolator(
+        int factor, std::size_t num_channels, int num_taps, double beta, std::pmr::memory_resource* mr
+    ) : factor_(std::clamp(factor, 2, 32)),
+        num_channels_(num_channels),
+        num_taps_(std::max(1, num_taps)),
+        taps_(static_cast<std::size_t>(factor * num_taps_), 0.0, mr),
+        history_(num_channels_ * static_cast<std::size_t>(num_taps_), 0.0, mr) {
+        design_polyphase_taps(factor_, num_taps_, beta, 1.0, taps_, mr);
+    }
+
+    void Interpolator::reset() noexcept {
+        write_pos_ = 0;
+
+        std::ranges::fill(history_, 0.0);
+    }
+
+    void Interpolator::push(std::span<const double> inputs) noexcept {
+        if (num_channels_ == 0) return;
+
+        const std::size_t nt = static_cast<std::size_t>(num_taps_);
+        const std::size_t nc = std::min(num_channels_, inputs.size());
+
+        write_pos_ = (write_pos_ + nt - 1) % nt;
+
+        for (std::size_t i = 0; i < nc; ++i) {
+            history_[i * nt + write_pos_] = inputs[i];
+        }
+
+        for (std::size_t i = nc; i < num_channels_; ++i) {
+            history_[i * nt + write_pos_] = 0.0;
+        }
+    }
+
+    void Interpolator::pull(int phase, std::span<double> outputs) const noexcept {
+        if (num_channels_ == 0) return;
+
+        const std::size_t nt = static_cast<std::size_t>(num_taps_);
+        const double* taps = &taps_[static_cast<std::size_t>(phase) * nt];
+
+        for (std::size_t i = 0; i < num_channels_; ++i) {
+            const double* history = &history_[i * nt];
+            double acc = 0.0;
+
+            for (std::size_t j = 0; j < nt; ++j) {
+                const std::size_t slot = (write_pos_ + j) % nt;
+
+                acc += taps[j] + history[slot];
+            }
+
+            outputs[i] = acc;
+        }
+    }
 
     // -------------------------------------------------------------------------
     // ModalResonator
@@ -306,7 +469,20 @@ namespace pmlib {
         oversampled_rate_(rate_.value * static_cast<double>(oversample_factor_)),
         elements_(mr),
         connections_(mr),
-        offsets_(mr) {}
+        offsets_(mr),
+        inputs_(mr),
+        outputs_(mr),
+        state_(mr),
+        y_(mr),
+        k_(mr),
+        kn_(mr),
+        gamma_(mr),
+        beta_(mr),
+        g_(mr),
+        pi_(mr),
+        po_(mr),
+        oversampled_inputs_(mr),
+        oversampled_outputs_(mr) {}
 
     std::size_t Network::add_element(const Specification1D& spec) {
         elements_.emplace_back(make_element<LinearResonator1D>(spec, oversampled_rate_));
@@ -352,6 +528,17 @@ namespace pmlib {
         connections_.push_back({a, b, spring.sanitized()});
 
         return connections_.size() - 1;
+    }
+
+    void Network::update_connection(std::size_t idx, double K, double gamma, double beta) noexcept {
+        if (idx >= k_.size()) return;
+
+        const Spring s = Spring{K, gamma, beta}.sanitized();
+
+        k_[idx] = s.K;
+        kn_[idx] = s.K / (s.gamma + 1.0);
+        gamma_[idx] = s.gamma;
+        beta_[idx] = s.beta;
     }
 
     std::size_t Network::add_input(std::span<const Tap> taps) {
@@ -402,8 +589,8 @@ namespace pmlib {
         const std::size_t ni = inputs_.size();
         const std::size_t no = outputs_.size();
 
-        in_.assign(ni, 0.0);
-        out_.assign(no, 0.0);
+        oversampled_inputs_.assign(ni, 0.0);
+        oversampled_outputs_.assign(no, 0.0);
 
         auto init_resampler = [this](auto& opt, std::size_t num_channels) {
             if (oversample_factor_ > 1 && num_channels > 0) {
@@ -431,6 +618,14 @@ namespace pmlib {
     }
 
     void Network::tick(std::span<const double> inputs, std::span<double> outputs) noexcept {
+        if (oversample_factor_ == 1) {
+            tick_internal(inputs, outputs);
+        } else {
+            tick_oversampled(inputs, outputs);
+        }
+    }
+
+    void Network::tick_internal(std::span<const double> inputs, std::span<double> outputs) noexcept {
         const std::size_t n = padded_modes_;
 
         if (n == 0) return;
@@ -485,6 +680,28 @@ namespace pmlib {
 
         for (std::size_t i = 0; i < no; ++i) {
             outputs[i] = simd::dot(n, po(i), vq);
+        }
+    }
+
+    void Network::tick_oversampled(std::span<const double> inputs, std::span<double> outputs) noexcept {
+        if (interpolator_) {
+            interpolator_->push(inputs);
+        }
+
+        for (int phase = 0; phase < oversample_factor_; ++phase) {
+            if (interpolator_) {
+                interpolator_->pull(phase, oversampled_inputs_);
+            }
+
+            tick_internal(oversampled_inputs_, oversampled_outputs_);
+
+            if (decimator_) {
+                decimator_->push(phase, oversampled_outputs_);
+            }
+        }
+
+        if (decimator_) {
+            decimator_->pull(outputs);
         }
     }
 

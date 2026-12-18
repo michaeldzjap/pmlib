@@ -295,18 +295,43 @@ namespace pmlib {
          * @brief Create a new decimator instance.
          *
          * @param factor The decimation factor.
-         * @param taps_per_phase The number of taps to use per phase.
+         * @param num_channels The number of individual audio channels
+         * @param num_taps The number of taps to use per phase.
          * @param beta The @f$ \beta @f$ paramater for the Kaiser window.
          * @param mr The memory resource pointer.
          */
-        Decimator(int factor, std::size_t channels, int taps_per_phase = 16, double beta = 8.5, std::pmr::memory_resource* mr = std::pmr::get_default_resource());
+        Decimator(int factor, std::size_t num_channels, int num_taps = 16, double beta = 8.5, std::pmr::memory_resource* mr = std::pmr::get_default_resource());
 
+        /**
+         * @brief Reset the decimator.
+         */
         void reset() noexcept;
+
+        /**
+         * @brief Push a frame of input samples into the decimator.
+         *
+         * Push a frame of input samples (1 sample per audio channel) into the
+         * polyphase decimator for a specific phase.
+         *
+         * @param phase The phase for which to push the samples.
+         * @param inputs The frame of input samples.
+         */
+        void push(int phase, std::span<const double> inputs) noexcept;
+
+        /**
+         * @brief Pull a frame of output sample from the decimator.
+         *
+         * Pull a frame of output samples (1 sample per audio channel) from the
+         * polyphase decimator.
+         *
+         * @param outputs The frame of output samples.
+         */
+        void pull(std::span<double> outputs) const noexcept;
 
     private:
         int factor_;
-        std::size_t channels_;
-        int taps_per_phase_;
+        std::size_t num_channels_;
+        int num_taps_;
         std::size_t write_pos_{0};
 
         AlignedVector<double> taps_;
@@ -326,17 +351,43 @@ namespace pmlib {
          * @brief Create a new interpolator instance.
          *
          * @param factor The interpolation factor.
-         * @param taps_per_phase The number of taps to use per phase.
+         * @param num_channels The number of individual audio channels
+         * @param num_taps The number of taps to use per phase.
          * @param beta The @f$ \beta @f$ paramater for the Kaiser window.
          * @param mr The memory resource pointer.
          */
-        Interpolator(int factor, std::size_t channels, int taps_per_phase, double beta = 8.5, std::pmr::memory_resource* mr = std::pmr::get_default_resource());
+        Interpolator(int factor, std::size_t num_channels, int num_taps, double beta = 8.5, std::pmr::memory_resource* mr = std::pmr::get_default_resource());
 
+        /**
+         * @brief Reset the interpolator.
+         */
         void reset() noexcept;
+
+        /**
+         * @brief Push a frame of input samples into the inerpolator.
+         *
+         * Push a frame of input samples (1 sample per audio channel) into the
+         * polyphase interpolator.
+         *
+         * @param inputs The frame of input samples.
+         */
+        void push(std::span<const double> inputs) noexcept;
+
+        /**
+         * @brief Pull a frame of output sample from the interpolator.
+         *
+         * Pull a frame of output samples (1 sample per audio channel) from the
+         * polyphase interpolator for a specific phase.
+         *
+         * @param phase The phase for which to pull the samples.
+         * @param outputs The frame of output samples.
+         */
+        void pull(int phase, std::span<double> outputs) const noexcept;
+
     private:
         int factor_;
-        std::size_t channels_;
-        int taps_per_phase_;
+        std::size_t num_channels_;
+        int num_taps_;
         std::size_t write_pos_{0};
 
         AlignedVector<double> taps_;
@@ -547,6 +598,16 @@ namespace pmlib {
         std::size_t add_connection(Point2D a, Point2D b, Spring spring);
 
         /**
+         * @brief Update the parameters of an existing connection.
+         *
+         * @param idx The index of the connection to update.
+         * @param K The string's stiffness coefficient @f$ K @f$.
+         * @param gamma The nonlinear exponent @f$ \gamma @f$.
+         * @param beta The gap @f$ \beta @f$.
+         */
+        void update_connection(std::size_t idx, double K, double gamma, double beta) noexcept;
+
+        /**
          * @brief Add multiple inputs.
          *
          * An input in the context of a resonator network is a signal that will
@@ -684,6 +745,8 @@ namespace pmlib {
         void compute_coefficients();
         void build_matrices();
         void reset_state() noexcept;
+        void tick_internal(std::span<const double> inputs, std::span<double> outputs) noexcept;
+        void tick_oversampled(std::span<const double> inputs, std::span<double> outputs) noexcept;
         void sav_advance() noexcept;
         void linear_advance() noexcept;
 
@@ -715,8 +778,8 @@ namespace pmlib {
         AlignedVector<double> pi_;      // The @f$ M \times N_i @f$ inpit projection matrix @f$ P_i @f$, arranged as a vector of @f$ N_i @f$ stacked columns
         AlignedVector<double> po_;      // The @f$ N_o \times M @f$ output projection matrix @f$ P_o @f$, arranged as a vector of @f$ N_o @f$ stacked columns
 
-        std::pmr::vector<double> in_;
-        std::pmr::vector<double> out_;
+        std::pmr::vector<double> oversampled_inputs_;
+        std::pmr::vector<double> oversampled_outputs_;
         std::optional<Interpolator> interpolator_;
         std::optional<Decimator> decimator_;
     };
