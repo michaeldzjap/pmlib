@@ -687,7 +687,7 @@ namespace pmlib {
             kNumStateSlices
         };
 
-        [[nodsicard]] double* state_ptr(StateSlice slice) noexcept {
+        [[nodiscard]] double* state_ptr(StateSlice slice) noexcept {
             return std::assume_aligned<kSimdAlignment>(
                 state_.data() + static_cast<std::size_t>(slice) * padded_modes_
             );

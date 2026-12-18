@@ -103,7 +103,7 @@ namespace pmlib {
             if (! initialized) {
                 std::memset(dst, 0, n * sizeof(double));
             }
-        };
+        }
 
         double bessel_i0(double x) noexcept {
             double sum = 1.0;
@@ -261,7 +261,7 @@ namespace pmlib {
         const double* taps = &taps_[static_cast<std::size_t>(phase) * nt];
         const std::size_t k = nt - write_pos_;
 
-        for (std::size_t i = 0; i < num_channels_; ++i) {
+        for (std::size_t i = 0; i < no; ++i) {
             const double* history = &history_[i * nt];
             double acc = 0.0;
 
