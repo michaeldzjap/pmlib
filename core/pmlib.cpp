@@ -1,6 +1,7 @@
 #include "pmlib.hpp"
 
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <numbers>
 #include <ranges>
@@ -40,7 +41,7 @@ namespace pmlib {
                 b = std::assume_aligned<kSimdAlignment>(b);
                 y = std::assume_aligned<kSimdAlignment>(y);
 
-                for (std::size_t m; m < n; ++m) {
+                for (std::size_t m = 0; m < n; ++m) {
                     y[m] = a[m] * b[m];
                 }
             }
@@ -49,7 +50,7 @@ namespace pmlib {
                 x = std::assume_aligned<kSimdAlignment>(x);
                 y = std::assume_aligned<kSimdAlignment>(y);
 
-                for (std::size_t m; m < n; ++m) {
+                for (std::size_t m = 0; m < n; ++m) {
                     y[m] += a * x[m];
                 }
             }
@@ -82,7 +83,7 @@ namespace pmlib {
         void project_columns(std::size_t n, std::size_t num_columns, const Weights& weights, ColFn&& get_column, double* __restrict dst) noexcept {
             bool initialized = false;
 
-            for (std::size_t i; i < num_columns; ++i) {
+            for (std::size_t i = 0; i < num_columns; ++i) {
                 const double w = weights[i];
 
                 if (w == 0.0) continue;
@@ -188,15 +189,18 @@ namespace pmlib {
 
         const std::size_t nc = std::min(num_channels_, inputs.size());
         const double* taps = &taps_[static_cast<std::size_t>(phase) * nt];
+        const std::size_t k = nt - write_pos_;
 
         for (std::size_t i = 0; i < nc; ++i) {
             const double v = inputs[i];
             double* history = &history[i * nt];
 
-            for (std::size_t j = 0; j < nt; ++j) {
-                const std::size_t slot = (write_pos_ + j) % nt;
+            for (std::size_t j = 0; j < k; ++j) {
+                history[write_pos_ + j] += taps[j] * v;
+            }
 
-                history[slot] += taps[j] * v;
+            for (std::size_t j = k; j < nt; ++j) {
+                history[j - k] += taps[j] * v;
             }
         }
     }
@@ -223,7 +227,7 @@ namespace pmlib {
         num_taps_(std::max(1, num_taps)),
         taps_(static_cast<std::size_t>(factor * num_taps_), 0.0, mr),
         history_(num_channels_ * static_cast<std::size_t>(num_taps_), 0.0, mr) {
-        design_polyphase_taps(factor_, num_taps_, beta, 1.0, taps_, mr);
+        design_polyphase_taps(factor_, num_taps_, beta, static_cast<double>(factor_), taps_, mr);
     }
 
     void Interpolator::reset() noexcept {
@@ -252,17 +256,21 @@ namespace pmlib {
     void Interpolator::pull(int phase, std::span<double> outputs) const noexcept {
         if (num_channels_ == 0) return;
 
+        const std::size_t no = std::min(num_channels_, outputs.size());
         const std::size_t nt = static_cast<std::size_t>(num_taps_);
         const double* taps = &taps_[static_cast<std::size_t>(phase) * nt];
+        const std::size_t k = nt - write_pos_;
 
         for (std::size_t i = 0; i < num_channels_; ++i) {
             const double* history = &history_[i * nt];
             double acc = 0.0;
 
-            for (std::size_t j = 0; j < nt; ++j) {
-                const std::size_t slot = (write_pos_ + j) % nt;
+            for (std::size_t j = 0; j < k; ++j) {
+                acc += taps[j] * history[write_pos_ + j];
+            }
 
-                acc += taps[j] + history[slot];
+            for (std::size_t j = k; j < nt; ++j) {
+                acc += taps[j] * history[j - k];
             }
 
             outputs[i] = acc;
@@ -276,7 +284,7 @@ namespace pmlib {
     ModalResonator::ModalResonator(
         int dimension, const Specification& spec, SampleRate rate, std::pmr::memory_resource* mr
     ) : dimension_(dimension),
-        spec_(spec),
+        spec_(spec.sanitized()),
         rate_(rate),
         omega_(mr),
         loss_(mr),
@@ -314,7 +322,7 @@ namespace pmlib {
         const double kh = rate_.time_step_half;
         const double omega_max = compute_omega_max();
 
-        for (std::size_t i = 0; i <= spec_.max_modes; ++i) {
+        for (std::size_t i = 1; i <= spec_.max_modes; ++i) {
             const double m = static_cast<double>(i);
             const double mpi = m * kPi;
             const double beta2 = mpi * mpi;
@@ -447,7 +455,7 @@ namespace pmlib {
     }
 
     void LinearResonator2D::evaluate_chi(double x, double y, std::span<double> out) const noexcept {
-        const double sc = std::sqrt(2.0 / spec_.mass);
+        const double sc = 2.0 / std::sqrt(spec_.mass);
 
         const std::size_t n = omega_.size();
 
@@ -630,9 +638,9 @@ namespace pmlib {
 
         if (n == 0) return;
 
-        double* q = state_ptr(kQ);
-        double* vq = state_ptr(kVq);
-        double* fe = state_ptr(kFe);
+        double* __restrict q = std::assume_aligned<kSimdAlignment>(state_ptr(kQ));
+        double* __restrict vq = std::assume_aligned<kSimdAlignment>(state_ptr(kVq));
+        double* __restrict fe = std::assume_aligned<kSimdAlignment>(state_ptr(kFe));
 
         // 1 - External force vector @f$ \mathbf{f}_{e}^{n} = P_{i} f_e^{n} @f$
         const std::size_t num_inputs = std::min(inputs_.size(), inputs.size());
@@ -649,17 +657,20 @@ namespace pmlib {
             const double eta = simd::dot(n, y(i), q);
             const double penetration = std::abs(eta) - beta_[i];
 
-            if (penetration > 0.0) {
-                const double pg = std::pow(penetration, gamma_[i]);
-                const double sgn = (eta > 0.0) ? 1.0 : -1.0;
-
-                phi += kn_[i] * (pg * penetration);
-                g_[i] = k_[i] * pg * sgn;   // @f$ \frac{\partial \phi}{\partial \eta^{(\nu)}} @f$
-
-                any_spring_active = true;
-            } else {
+            if (penetration <= 0.0) {
                 g_[i] = 0.0;
+
+                continue;
             }
+
+            const double gamma = gamma_[i];
+            const double pg = (gamma == 1.0) ? penetration : ((gamma == 2.0) ? (penetration * penetration) : std::pow(penetration, gamma));
+            const double sgn = (eta > 0.0) ? 1.0 : -1.0;
+
+            phi += kn_[i] * (pg * penetration);
+            g_[i] = k_[i] * pg * sgn;   // @f$ \frac{\partial \phi}{\partial \eta^{(\nu)}} @f$
+
+            any_spring_active = true;
         }
 
         if (any_spring_active) {
@@ -775,6 +786,8 @@ namespace pmlib {
                 }
             }
         }
+
+        return Status::Ok;
     }
 
     void Network::compute_coefficients() {
@@ -797,8 +810,8 @@ namespace pmlib {
             for (std::size_t i = 0; i < (end - start); ++i) {
                 const std::size_t idx = start + i;
 
-                const double w = omega[idx];
-                const double l = loss[idx];
+                const double w = omega[i];
+                const double l = loss[i];
 
                 const double mp = 1.0 + kh * l;     // @f$ \mathbf{M}_{+} = \mathbf{I} + \frac{k}{2} \mathbf{C} @f$
                 const double mm = 1.0 - kh * l;     // @f$ \mathbf{M}_{-} = \mathbf{I} - \frac{k}{2} \mathbf{C} @f$
@@ -853,12 +866,17 @@ namespace pmlib {
 
         y_.assign(num_connections * padded_modes_, 0.0);
 
+        for (auto* vector : {&k_, &kn_, &gamma_, &beta_, &g_}) {
+            vector->clear();
+            vector->reserve(num_connections);
+        }
+
         double* yp = y_.data();
 
         for (const auto& connection : connections_) {
             const auto [sa, ea] = offsets_[element_idx(connection.a)];
 
-            evaluate_chi(connection.a, {yp, ea - sa});
+            evaluate_chi(connection.a, {yp + sa, ea - sa});
 
             if (connection.b) {
                 const auto [sb, eb] = offsets_[element_idx(*connection.b)];
@@ -876,11 +894,8 @@ namespace pmlib {
             gamma_.push_back(connection.spring.gamma);
             beta_.push_back(connection.spring.beta);
             g_.push_back(0.0);
-        }
 
-        for (auto* vector : {&k_, &kn_, &gamma_, &beta_, &g_}) {
-            vector->clear();
-            vector->reserve(num_connections);
+            yp += padded_modes_;
         }
 
         build_channels(inputs_, pi_);
@@ -889,7 +904,7 @@ namespace pmlib {
 
     void Network::reset_state() noexcept {
         if (padded_modes_ > 0) {
-            std::memset(state_ptr(kQ), 0, 4 * padded_modes_ * sizeof(double));
+            std::memset(state_ptr(kQ), 0, 3 * padded_modes_ * sizeof(double));
         }
 
         psi_ = std::sqrt(eps0_);
@@ -904,7 +919,6 @@ namespace pmlib {
         const double* __restrict c2 = std::assume_aligned<kSimdAlignment>(state_ptr(kC2));
         const double* __restrict mp1 = std::assume_aligned<kSimdAlignment>(state_ptr(kMp1));
         const double* __restrict mp2 = std::assume_aligned<kSimdAlignment>(state_ptr(kMp2));
-        double* __restrict qp1 = std::assume_aligned<kSimdAlignment>(state_ptr(kQp1));
         double* __restrict q = std::assume_aligned<kSimdAlignment>(state_ptr(kQ));
         double* __restrict qm1 = std::assume_aligned<kSimdAlignment>(state_ptr(kQm1));
         double* __restrict vq = std::assume_aligned<kSimdAlignment>(state_ptr(kVq));
@@ -934,7 +948,6 @@ namespace pmlib {
             const double qc = q[m];
             const double qp = qm1[m];
 
-            qp1[m] = qn;
             dq[m] = qn - qp;
             vq[m] = (qn - qc) * sr;
             qm1[m] = qc;
@@ -952,7 +965,6 @@ namespace pmlib {
         const double* __restrict c2 = std::assume_aligned<kSimdAlignment>(state_ptr(kC2));
         const double* __restrict mp2 = std::assume_aligned<kSimdAlignment>(state_ptr(kMp2));
         const double* __restrict fe = std::assume_aligned<kSimdAlignment>(state_ptr(kFe));
-        double* __restrict qp1 = std::assume_aligned<kSimdAlignment>(state_ptr(kQp1));
         double* __restrict q = std::assume_aligned<kSimdAlignment>(state_ptr(kQ));
         double* __restrict qm1 = std::assume_aligned<kSimdAlignment>(state_ptr(kQm1));
         double* __restrict vq = std::assume_aligned<kSimdAlignment>(state_ptr(kVq));
@@ -962,7 +974,6 @@ namespace pmlib {
             const double qp = qm1[m];
             const double qn = c1[m] * qc + c2[m] * qp + mp2[m] * fe[m];
 
-            qp1[m] = qn;
             qm1[m] = qc;
             q[m] = qn;
             vq[m] = (qn - qc) * sr;

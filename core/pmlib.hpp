@@ -19,7 +19,7 @@ namespace pmlib {
 
     namespace detail {
 
-        [[nodiscard]] double clamp(double v, double lo, double hi, double fallback) noexcept {
+        [[nodiscard]] constexpr double clamp(double v, double lo, double hi, double fallback) noexcept {
             if (! (v >= -1e18 && v <= 1e18)) {
                 return fallback;
             }
@@ -55,7 +55,7 @@ namespace pmlib {
      * @brief Standard C++23 standalone aligned polymorphic allocator.
      */
     template <typename T, std::size_t Alignment = kSimdAlignment>
-    class AlignedPmrAllocator : public std::pmr::polymorphic_allocator<T> {
+    class AlignedPmrAllocator {
         static_assert(std::has_single_bit(Alignment) && Alignment >= alignof(T), "Alignment must be a power of two >= alignof(T).");
 
     public:
@@ -274,7 +274,7 @@ namespace pmlib {
         constexpr SampleRate() noexcept = default;
 
         constexpr explicit SampleRate(double v) noexcept {
-            const double validated = (v > 0.0 && v < 705600.0) ? v : 44100.0;
+            const double validated = (v > 0.0 && v < 2500000.0) ? v : 44100.0;
 
             value = validated;
             time_step = 1.0 / validated;
@@ -444,7 +444,7 @@ namespace pmlib {
          * @param rate The sample rate specification (@f$ \text{Hz} @f$).
          * @param mr The memory resource pointer.
          */
-        LinearResonator1D(const Specification1D& spec = {}, SampleRate rate, std::pmr::memory_resource* mr = std::pmr::get_default_resource());
+        LinearResonator1D(const Specification1D& spec, SampleRate rate, std::pmr::memory_resource* mr = std::pmr::get_default_resource());
 
         /**
          * @brief Evaluate the mass-normalised eigenfunction chi.
@@ -480,7 +480,7 @@ namespace pmlib {
          * @param rate The sample rate specification (@f$ \text{Hz} @f$).
          * @param mr The memory resource pointer.
          */
-        LinearResonator2D(const Specification2D& spec = {}, SampleRate rate, std::pmr::memory_resource* mr = std::pmr::get_default_resource());
+        LinearResonator2D(const Specification2D& spec, SampleRate rate, std::pmr::memory_resource* mr = std::pmr::get_default_resource());
 
         /**
          * @brief Evaluate the mass-normalised eigenfunction chi.
@@ -679,7 +679,6 @@ namespace pmlib {
             kMp2,
             kQ,
             kQm1,
-            kQp1,
             kVq,
             kV,
             kA,
@@ -694,7 +693,7 @@ namespace pmlib {
             );
         }
 
-        [[nodsicard]] const double* state_ptr(StateSlice slice) const noexcept {
+        [[nodiscard]] const double* state_ptr(StateSlice slice) const noexcept {
             return std::assume_aligned<kSimdAlignment>(
                 state_.data() + static_cast<std::size_t>(slice) * padded_modes_
             );
@@ -725,7 +724,7 @@ namespace pmlib {
         }
 
         template <typename T, typename ...Args>
-        std::unique_ptr<T, PmrDeleter<T>> make_element(Args&&... ags) {
+        std::unique_ptr<T, PmrDeleter<T>> make_element(Args&&... args) {
             auto* raw = static_cast<T*>(mr_->allocate(sizeof(T), alignof(T)));
 
             try {
