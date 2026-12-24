@@ -1,0 +1,82 @@
+TITLE:: ModalNetworkDef
+summary:: Client-side topology builder for ModalNetwork
+categories:: UGens>PhysicalModels
+related:: Classes/ModalNetwork, Classes/ModalSpec1D, Classes/ModalSpec2D, Classes/ModalSpring, Classes/ModalPort
+
+DESCRIPTION::
+ModalNetworkDef defines the resonators, nonlinear spring connections, and I/O ports of a physical-modeling network on the client before instantiating link::Classes/ModalNetwork:: inside a SynthDef.
+
+Each unique link::Classes/ModalSpec1D:: or link::Classes/ModalSpec2D:: instance is automatically registered once by identity, so attaching multiple connections or ports to the same spec object shares that physical resonator.
+
+CLASSMETHODS::
+
+METHOD:: new
+Create an empty network definition.
+
+INSTANCEMETHODS::
+
+METHOD:: addConnection
+Add either a ground connection (one connectable + spring) or an element-to-element connection (two connectables + spring).
+
+ARGUMENT:: a
+A link::Classes/ModalConnectable1D:: or link::Classes/ModalConnectable2D:: (created via code::spec.at(x):: or code::spec.at(x, y)::).
+
+ARGUMENT:: bOrSpring
+Either a second connectable (for two-way coupling) or a link::Classes/ModalSpring:: (for ground coupling).
+
+ARGUMENT:: maybeSpring
+A link::Classes/ModalSpring:: when connecting two elements; omit or pass code::nil:: for ground connections.
+
+RETURNS::
+The integer index (code::0, 1, ...::) of the added connection, which can be passed to code::setModulation::, code::setK::, code::setGamma::, or code::setBeta::.
+
+METHOD:: addInput
+Register an input port where external excitation force is injected.
+
+ARGUMENT:: portOrTarget
+A link::Classes/ModalConnectable1D::, link::Classes/ModalConnectable2D::, or link::Classes/ModalPort:: (with custom gain).
+
+RETURNS::
+The integer input channel index.
+
+METHOD:: addOutput
+Register an output port where element velocity is read out.
+
+ARGUMENT:: portOrTarget
+A link::Classes/ModalConnectable1D::, link::Classes/ModalConnectable2D::, or link::Classes/ModalPort:: (with custom gain).
+
+RETURNS::
+The integer output channel index.
+
+METHOD:: setModulation
+Override one or more modulation parameters (static floats, control-rate, or audio-rate UGens) for a specific connection index. Pass code::nil:: for any parameter you want to leave unchanged.
+
+ARGUMENT:: connIdx
+Connection index returned by code::addConnection::.
+
+ARGUMENT:: k
+Spring stiffness coefficient.
+
+ARGUMENT:: gamma
+Nonlinear exponent.
+
+ARGUMENT:: beta
+Rattle gap threshold.
+
+METHOD:: setK
+Convenience wrapper to modulate only the stiffness code::k:: of connection code::connIdx::.
+
+METHOD:: setGamma
+Convenience wrapper to modulate only the nonlinear exponent code::gamma:: of connection code::connIdx::.
+
+METHOD:: setBeta
+Convenience wrapper to modulate only the gap code::beta:: of connection code::connIdx::.
+
+METHOD:: numInputs
+Return the number of registered input channels.
+
+METHOD:: numOutputs
+Return the number of registered output channels.
+
+METHOD:: numConnections
+Return the number of registered connections.

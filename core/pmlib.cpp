@@ -57,10 +57,6 @@ namespace pmlib {
 
         } // namespace simd
 
-        [[nodiscard]] std::size_t element_idx(const pmlib::Point& pt) noexcept {
-            return std::visit([](const auto& p) noexcept { return p.idx; }, pt);
-        }
-
         // Combines multiple lambdas into a single overloaded callable for std::visit.
         //
         // Example:
@@ -341,12 +337,13 @@ namespace pmlib {
     }
 
     void LinearResonator1D::evaluate_chi(double x, std::span<double> chi) const noexcept {
+        const double xc = detail::clamp(x, 0.0, 1.0, 0.5);
         const double sc = std::sqrt(2.0 / spec_.mass);
 
-        const std::size_t n = omega_.size();
+        const std::size_t n = std::min(omega_.size(), chi.size());
 
         for (std::size_t i = 0; i < n; ++i) {
-            chi[i] = sc * std::sin(mu_[i] * kPi * x);
+            chi[i] = sc * std::sin(mu_[i] * kPi * xc);
         }
     }
 
@@ -454,13 +451,15 @@ namespace pmlib {
         return {std::max(1, std::min(m1f, m1c)), std::max(1, std::min(m2f, m2c))};
     }
 
-    void LinearResonator2D::evaluate_chi(double x, double y, std::span<double> out) const noexcept {
+    void LinearResonator2D::evaluate_chi(double x, double y, std::span<double> chi) const noexcept {
+        const double xc = detail::clamp(x, 0.0, 1.0, 0.5);
+        const double yc = detail::clamp(y, 0.0, 1.0, 0.5);
         const double sc = 2.0 / std::sqrt(spec_.mass);
 
-        const std::size_t n = omega_.size();
+        const std::size_t n = std::min(omega_.size(), chi.size());
 
         for (std::size_t i = 0; i < n; ++i) {
-            out[i] = sc * std::sin(mu1_[i] * kPi * x) * std::sin(mu2_[i] * kPi * y);
+            chi[i] = sc * std::sin(mu1_[i] * kPi * xc) * std::sin(mu2_[i] * kPi * yc);
         }
     }
 
@@ -475,6 +474,7 @@ namespace pmlib {
         oversample_factor_(std::clamp(oversample_factor, 1, 32)),
         rate_(sample_rate),
         oversampled_rate_(rate_.value * static_cast<double>(oversample_factor_)),
+        spec_map_(mr),
         elements_(mr),
         connections_(mr),
         offsets_(mr),
@@ -492,48 +492,74 @@ namespace pmlib {
         oversampled_inputs_(mr),
         oversampled_outputs_(mr) {}
 
-    std::size_t Network::add_element(const Specification1D& spec) {
-        elements_.emplace_back(make_element<LinearResonator1D>(spec, oversampled_rate_));
+    template <typename Spec>
+    std::size_t Network::get_or_add_element(const Spec& spec) {
+        using Resonator = std::conditional_t<
+            std::is_same_v<Spec, Specification1D>,
+            LinearResonator1D,
+            LinearResonator2D,
+        >;
 
-        return elements_.size() - 1;
+        const auto [it, inserted] = spec_map_.try_emplace(&spec, elements_.size());
+
+        if (inserted) {
+            try {
+                elements_.emplace_back(make_element<Resonator>(spec, oversampled_rate_));
+            } catch (...) {
+                spec_map_.erase(it);
+
+                throw;
+            }
+        }
+
+        return it->second;
     }
 
-    std::size_t Network::add_element(const Specification2D& spec) {
-        elements_.emplace_back(make_element<LinearResonator2D>(spec, oversampled_rate_));
-
-        return elements_.size() - 1;
+    Network::Node Network::resolve(Connectable1D connectable) {
+        return Node1D{
+            .idx = get_or_add_element(connectable.spec),
+            .x = detail::clamp(connectable.x, 0.0, 1.0, 0.5),
+        };
     }
 
-    std::size_t Network::add_connection(Point1D a, Spring spring) {
-        connections_.push_back({a, std::nullopt, spring.sanitized()});
+    Network::Node Network::resolve(Connectable2D connectable) {
+        return Node2D{
+            .idx = get_or_add_element(connectable.spec),
+            .x = detail::clamp(connectable.x, 0.0, 1.0, 0.5),
+            .y = detail::clamp(connectable.y, 0.0, 1.0, 0.5),
+        };
+    }
+
+    std::size_t Network::add_connection(Connectable1D a, Spring spring) {
+        connections_.push_back({resolve(a), std::nullopt, spring.sanitized()});
 
         return connections_.size() - 1;
     }
 
-    std::size_t Network::add_connection(Point2D a, Spring spring) {
-        connections_.push_back({a, std::nullopt, spring.sanitized()});
+    std::size_t Network::add_connection(Connectable2D a, Spring spring) {
+        connections_.push_back({resolve(a), std::nullopt, spring.sanitized()});
 
         return connections_.size() - 1;
     }
 
-    std::size_t Network::add_connection(Point1D a, Point1D b, Spring spring) {
-        connections_.push_back({a, b, spring.sanitized()});
+    std::size_t Network::add_connection(Connectable1D a, Connectable1D b, Spring spring) {
+        connections_.push_back({resolve(a), resolve(b), spring.sanitized()});
 
         return connections_.size() - 1;
     }
 
-    std::size_t Network::add_connection(Point1D a, Point2D b, Spring spring) {
-        connections_.push_back({a, b, spring.sanitized()});
+    std::size_t Network::add_connection(Connectable1D a, Connectable2D b, Spring spring) {
+        connections_.push_back({resolve(a), resolve(b), spring.sanitized()});
 
         return connections_.size() - 1;
     }
 
-    std::size_t Network::add_connection(Point2D a, Point1D b, Spring spring) {
+    std::size_t Network::add_connection(Connectable2D a, Connectable1D b, Spring spring) {
         return add_connection(b, a, spring);
     }
 
-    std::size_t Network::add_connection(Point2D a, Point2D b, Spring spring) {
-        connections_.push_back({a, b, spring.sanitized()});
+    std::size_t Network::add_connection(Connectable2D a, Connectable2D b, Spring spring) {
+        connections_.push_back({resolve(a), resolve(b), spring.sanitized()});
 
         return connections_.size() - 1;
     }
@@ -549,31 +575,49 @@ namespace pmlib {
         beta_[idx] = s.beta;
     }
 
-    std::size_t Network::add_input(std::span<const Tap> taps) {
-        std::pmr::vector<Tap> inputs(taps.begin(), taps.end(), mr_);
+    std::size_t Network::add_input(std::span<const Port<>> ports) {
+        std::pmr::vector<Port<Node>> resolved(mr_);
 
-        inputs_.push_back(inputs);
+        resolved.reserve(ports.size());
+
+        for (const auto& port : ports) {
+            Node node = std::visit([this](const auto& c) { return resolve(c); }, port.target);
+
+            resolved.push_back({node, detail::clamp(port.gain, -1e6, 1e6, 0.0)});
+        }
+
+        inputs_.push_back(std::move(resolved));
 
         return inputs_.size() - 1;
     }
 
-    std::size_t Network::add_input(Tap tap) {
-        return add_input(std::span<const Tap>(&tap, 1));
+    std::size_t Network::add_input(Port<> port) {
+        return add_input(std::span<const Port<>>(&port, 1));
     }
 
-    std::size_t Network::add_output(std::span<const Tap> taps) {
-        std::pmr::vector<Tap> outputs(taps.begin(), taps.end(), mr_);
+    std::size_t Network::add_output(std::span<const Port<>> ports) {
+        std::pmr::vector<Port<Node>> resolved(mr_);
 
-        outputs_.push_back(outputs);
+        resolved.reserve(ports.size());
+
+        for (const auto& port : ports) {
+            Node node = std::visit([this](const auto& c){ return resolve(c); }, port.target);
+
+            resolved.push_back({node, detail::clamp(port.gain, -1e6, 1e6, 0.0)});
+        }
+
+        outputs_.push_back(std::move(resolved));
 
         return outputs_.size() - 1;
     }
 
-    std::size_t Network::add_output(Tap tap) {
-        return add_output(std::span<const Tap>(&tap, 1));
+    std::size_t Network::add_output(Port<> port) {
+        return add_output(std::span<const Port<>>(&port, 1));
     }
 
     Status Network::finalize() {
+        spec_map_.clear();
+
         if (elements_.empty()) {
             return Status::InvalidSpecification;
         }
@@ -738,53 +782,12 @@ namespace pmlib {
     }
 
     Status Network::validate() const {
-        auto validate_point = [this](const Point& pt) -> Status {
-            const std::size_t idx = element_idx(pt);
-
-            if (idx >= elements_.size()) {
-                return Status::InvalidPoint;
-            }
-
-            const int dimension = elements_[idx]->dimension();
-
-            return std::visit(make_visitor{
-                [dimension](const Point1D&) noexcept { return dimension == 1 ? Status::Ok : Status::DimensionMismatch; },
-                [dimension](const Point2D&) noexcept { return dimension == 2 ? Status::Ok : Status::DimensionMismatch; },
-            }, pt);
-        };
-
-        auto validate_channels = [&](const auto& channels) -> Status {
-            for (const auto& taps : channels) {
-                if (taps.empty()) {
-                    return Status::InvalidTaps;
-                }
-
-                for (const auto& tap : taps) {
-                    if (const Status status = validate_point(tap.point); status != Status::Ok) {
-                        return status;
-                    }
-                }
-            }
-
-            return Status::Ok;
-        };
-
-        for (const auto& channels : {std::cref(inputs_), std::cref(outputs_)}) {
-            if (const Status status = validate_channels(channels.get()); status != Status::Ok) {
-                return status;
-            }
+        for (const auto& ports : inputs_) {
+            if (ports.empty()) return Status::InvalidPorts;
         }
 
-        for (const auto& connection : connections_) {
-            if (const Status status = validate_point(connection.a); status != Status::Ok) {
-                return status;
-            }
-
-            if (connection.b) {
-                if (const Status status = validate_point(*connection.b); status != Status::Ok) {
-                    return status;
-                }
-            }
+        for (const auto& ports : outputs_) {
+            if (ports.empty()) return Status::InvalidPorts;
         }
 
         return Status::Ok;
@@ -828,17 +831,21 @@ namespace pmlib {
     void Network::build_matrices() {
         std::pmr::vector<double> chi(padded_modes_, 0.0, mr_);
 
-        auto evaluate_chi = [this](const Point& pt, std::span<double> out) noexcept {
-            const auto& element = *elements_[element_idx(pt)];
+        auto node_idx = [](const Node& node) noexcept {
+            return std::visit([](const auto& n) noexcept { return n.idx; }, node);
+        };
+
+        auto evaluate_chi = [this, &node_idx](const Node& node, std::span<double> out) noexcept {
+            const auto& element = *elements_[node_idx(node)];
 
             std::visit(make_visitor{
-                [&element, out](const Point1D& p) noexcept {
-                    static_cast<const LinearResonator1D&>(element).evaluate_chi(p.x, out);
+                [&element, out](const Node1D& n) noexcept {
+                    static_cast<const LinearResonator1D&>(element).evaluate_chi(n.x, out);
                 },
-                [&element, out](const Point2D& p) noexcept {
-                    static_cast<const LinearResonator2D&>(element).evaluate_chi(p.x, p.y, out);
+                [&element, out](const Node2D& n) noexcept {
+                    static_cast<const LinearResonator2D&>(element).evaluate_chi(n.x, n.y, out);
                 },
-            }, pt);
+            }, node);
         };
 
         auto build_channels = [&](const auto& channels, auto& v) {
@@ -846,15 +853,15 @@ namespace pmlib {
 
             double* slice = v.data();
 
-            for (const auto& taps : channels) {
-                for (const auto& tap : taps) {
-                    const auto [start, end] = offsets_[element_idx(tap.point)];
+            for (const auto& ports : channels) {
+                for (const auto& port : ports) {
+                    const auto [start, end] = offsets_[node_idx(port.target)];
                     const std::size_t nm = end - start;
 
-                    evaluate_chi(tap.point, {chi.data(), nm});
+                    evaluate_chi(port.target, {chi.data(), nm});
 
                     for (std::size_t i = 0; i < nm; ++i) {
-                        slice[start + i] += tap.gain * chi[i];
+                        slice[start + i] += port.gain * chi[i];
                     }
                 }
 
@@ -874,12 +881,12 @@ namespace pmlib {
         double* yp = y_.data();
 
         for (const auto& connection : connections_) {
-            const auto [sa, ea] = offsets_[element_idx(connection.a)];
+            const auto [sa, ea] = offsets_[node_idx(connection.a)];
 
             evaluate_chi(connection.a, {yp + sa, ea - sa});
 
             if (connection.b) {
-                const auto [sb, eb] = offsets_[element_idx(*connection.b)];
+                const auto [sb, eb] = offsets_[node_idx(*connection.b)];
                 const std::size_t nb = eb - sb;
 
                 evaluate_chi(*connection.b, {chi.data(), nb});

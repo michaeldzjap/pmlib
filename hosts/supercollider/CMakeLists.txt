@@ -1,62 +1,58 @@
-cmake_minimum_required(VERSION 3.20)
-project(ModalNetworkUGens LANGUAGES CXX)
-
-set(CMAKE_CXX_STANDARD 23)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
-
-if(NOT CMAKE_BUILD_TYPE)
-    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
-endif()
-
 set(SC_PATH "" CACHE PATH "Path to SuperCollider source directory")
+option(SUPERNOVA "Build plugin for Supernova as well as scsynth" OFF)
+
 if(NOT SC_PATH)
     message(FATAL_ERROR "Please set -DSC_PATH=/path/to/supercollider")
 endif()
 
-option(BUILD_SUPERNOVA "Build Supernova version of the UGen" OFF)
-
-# Pull in pmlib/core if not already added by a parent CMakeLists.txt
-if(NOT TARGET pmlib_sc)
-    add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../core ${CMAKE_CURRENT_BINARY_DIR}/pmlib_core)
+if(NOT EXISTS "${SC_PATH}/include/plugin_interface/SC_PlugIn.h")
+    message(FATAL_ERROR "SC_PlugIn.h not found under ${SC_PATH}/include/plugin_interface")
 endif()
 
-add_library(ModalNetwork MODULE ModalNetwork.cpp)
-target_link_libraries(ModalNetwork PRIVATE pmlib_sc)
-
-target_include_directories(ModalNetwork PRIVATE
-    ${SC_PATH}/include/plugin_interface
-    ${SC_PATH}/include/common
-    ${SC_PATH}/common
-)
-
-set_target_properties(ModalNetwork PROPERTIES
-    PREFIX ""
-    CXX_VISIBILITY_PRESET hidden
-)
-
-if(APPLE OR WIN32)
-    set_target_properties(ModalNetwork PROPERTIES SUFFIX ".scx")
-else()
-    set_target_properties(ModalNetwork PROPERTIES SUFFIX ".so")
-endif()
-
-if(BUILD_SUPERNOVA)
-    add_library(ModalNetwork_supernova MODULE ModalNetwork.cpp)
-    target_compile_definitions(ModalNetwork_supernova PRIVATE SUPERNOVA)
-    target_link_libraries(ModalNetwork_supernova PRIVATE pmlib_sc)
-    target_include_directories(ModalNetwork_supernova PRIVATE
-        ${SC_PATH}/include/plugin_interface
-        ${SC_PATH}/include/common
-        ${SC_PATH}/common
+function(add_sc_plugin target_name)
+    add_library(${target_name} MODULE
+        ModalNetwork.cpp
     )
-    set_target_properties(ModalNetwork_supernova PROPERTIES
-        PREFIX ""
-        CXX_VISIBILITY_PRESET hidden
+
+    target_include_directories(${target_name} PRIVATE
+        "${SC_PATH}/include/plugin_interface"
+        "${SC_PATH}/include/common"
+        "${SC_PATH}/common"
     )
-    if(APPLE OR WIN32)
-        set_target_properties(ModalNetwork_supernova PROPERTIES SUFFIX ".scx")
+
+    target_link_libraries(${target_name} PRIVATE pmlib::core)
+
+    set_target_properties(${target_name} PROPERTIES PREFIX "")
+    if(APPLE)
+        set_target_properties(${target_name} PROPERTIES SUFFIX ".scx")
+    elseif(WIN32)
+        set_target_properties(${target_name} PROPERTIES SUFFIX ".dll")
     else()
-        set_target_properties(ModalNetwork_supernova PROPERTIES SUFFIX ".so")
+        set_target_properties(${target_name} PROPERTIES SUFFIX ".so")
     endif()
+
+    if(MSVC)
+        target_compile_options(${target_name} PRIVATE /O2)
+    else()
+        target_compile_options(${target_name} PRIVATE -O3)
+    endif()
+endfunction()
+
+add_sc_plugin(ModalNetwork)
+
+if(SUPERNOVA)
+    add_sc_plugin(ModalNetwork_supernova)
+    target_compile_definitions(ModalNetwork_supernova PRIVATE NOVA_SIMD)
+    target_include_directories(ModalNetwork_supernova PRIVATE
+        "${SC_PATH}/external_libraries/nova-simd"
+    )
 endif()
+
+# Install binary + sc/ModalNetwork.sc into SuperCollider's Extensions folder
+set(INSTALL_DIR "${CMAKE_INSTALL_PREFIX}/ModalNetwork" CACHE PATH "Extension install directory")
+install(TARGETS ModalNetwork DESTINATION "${INSTALL_DIR}")
+if(SUPERNOVA)
+    install(TARGETS ModalNetwork_supernova DESTINATION "${INSTALL_DIR}")
+endif()
+install(FILES sc/ModalNetwork.sc DESTINATION "${INSTALL_DIR}/Classes")
+install(DIRECTORY sc/HelpSource DESTINATION "${INSTALL_DIR}")
