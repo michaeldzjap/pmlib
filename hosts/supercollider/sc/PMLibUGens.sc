@@ -5,7 +5,7 @@ PMDimensionable {
 }
 
 PMLocatable : PMDimensionable {
-    <spec, <location;
+    var <spec, <location;
 
     *new { |spec|
         (this === PMLocatable).if {
@@ -73,7 +73,7 @@ PMLocatable2D : PMLocatable {
 }
 
 PMResonator : PMDimensionable {
-    var <gamma, <kappa, <sigma0, <sigma1, maxModes;
+    var <gamma, <kappa, <sigma0, <sigma1, <mass, maxModes;
 
     *new { |gamma = 100.0, kappa = 0.1, sigma0 = 0.65, sigma1 = 0.005, mass = 0.01, maxModes = 150|
         (this === PMResonator).if {
@@ -153,7 +153,7 @@ PMResonator : PMDimensionable {
     }
 }
 
-PMResonator1D : Resonator {
+PMResonator1D : PMResonator {
     dimension {
         ^1;
     }
@@ -255,16 +255,16 @@ PMNetworkDef {
     }
 
     numConnections {
-        ^spring.size;
+        ^springs.size;
     }
 
     addConnection { |a, b, spring|
-        var idxA, idxB, spring;
+        var idxA, idxB, resolvedSpring;
 
         idxA = this.prRegisterSpec(a.spec);
 
-        spring.isNil.if {
-            spring = second ?? { PMSpring.new };
+        (b.isNil or: { b.isKindOf(PMSpring) }).if {
+            resolvedSpring = b ?? { spring } ?? { PMSpring.new };
 
             connections.addAll(
                 switch(a.dimension)
@@ -272,6 +272,7 @@ PMNetworkDef {
                 { 2 } { [4, idxA] ++ a.location.asArray ++ [spring.k, spring.gamma, spring.beta] }
             );
         } {
+            resolvedSpring = spring ?? { PMSpring.new };
             idxB = this.prRegisterSpec(b.spec);
 
             connections.addAll(
@@ -289,9 +290,9 @@ PMNetworkDef {
             );
         };
 
-        springs.add(spring);
+        springs.add(resolvedSpring);
 
-        ^springs.size - 1;
+        ^this;
     }
 
     addInput { |locatable, gain = 1.0|
@@ -299,15 +300,15 @@ PMNetworkDef {
 
         numInputs = numInputs + 1;
 
-        ^numInputs - 1;
+        ^this;
     }
 
     addOutput { |locatable, gain = 1.0|
         this.prAddPort(locatable, gain, 11, 12);
 
-        numOutput = numOutputs + 1;
+        numOutputs = numOutputs + 1;
 
-        ^numOutputs - 1;
+        ^this;
     }
 
     asBytecode {

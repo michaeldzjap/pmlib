@@ -128,9 +128,27 @@ namespace pmlib {
     enum class Status {
         Ok,
         InvalidSpecification,
-        InvalidPorts,
         NoValidModes,
     };
+
+    struct Locatable1D {
+        const Specification1D& spec;
+        double x{0.0};
+
+        Locatable1D(const Specification1D& s, double xp = 0.0) noexcept : spec(s), x(xp) {}
+        Locatable1D(const Specification1D&&, double = 0.0) = delete;
+    };
+
+    struct Locatable2D {
+        const Specification2D& spec;
+        double x{0.0};
+        double y{0.0};
+
+        Locatable2D(const Specification2D& s, double xp = 0.0, double yp = 0.0) noexcept : spec(s), x(xp), y(yp) {}
+        Locatable2D(const Specification2D&&, double = 0.0, double = 0.0) = delete;
+    };
+
+    using Locatable = std::variant<Locatable1D, Locatable2D>;
 
     /**
      * @brief Parameters for describing a resonator.
@@ -196,6 +214,12 @@ namespace pmlib {
         [[nodiscard]] constexpr Specification1D sanitized() const noexcept {
             return Specification1D{Specification::sanitized()};
         }
+
+        [[nodiscard]] Locatable1D at(double x) const& noexcept {
+            return Locatable1D{*this, x};
+        }
+
+        Locatable1D at(double) const&& = delete;
     };
 
     /**
@@ -213,6 +237,12 @@ namespace pmlib {
                 detail::clamp(eps, 1e-4, 1e4, 1.0),
             };
         }
+
+        [[nodiscard]] Locatable2D at(double x, double y) const& noexcept {
+            return Locatable2D{*this, x, y};
+        }
+
+        Locatable2D at(double, double) const&& = delete;
     };
 
     /**
@@ -241,33 +271,6 @@ namespace pmlib {
                 .beta = detail::clamp(beta, 0.0, 1e6, 0.0),
             };
         }
-    };
-
-    struct Connectable1D {
-        const Specification1D& spec;
-        double x{0.0};
-
-        Connectable1D(const Specification1D& s, double xp = 0.0) noexcept : spec(s), x(xp) {}
-
-        Connectable1D(const Specification1D&&, double = 0.0) = delete;
-    };
-
-    struct Connectable2D {
-        const Specification2D& spec;
-        double x{0.0};
-        double y{0.0};
-
-        Connectable2D(const Specification2D& s, double xp = 0.0, double yp = 0.0) noexcept : spec(s), x(xp), y(yp) {}
-
-        Connectable2D(const Specification2D&&, double = 0.0, double = 0.0) = delete;
-    };
-
-    using Connectable = std::variant<Connectable1D, Connectable2D>;
-
-    template <typename Target = Connectable>
-    struct Port {
-        Target target;
-        double gain{1.0};
     };
 
     struct SampleRate {
@@ -528,62 +531,44 @@ namespace pmlib {
         Network(double eps0 = 1e-3, double sample_rate = 44100.0, int oversample_factor = 1, std::pmr::memory_resource* mr = std::pmr::get_default_resource());
 
         /**
-         * @brief Add a ground connection (i.e. fixed reference frame).
+         * @brief Get the number of network connections.
          *
-         * @param a The 1D network element specification and connection point.
-         * @param spring The spring acting as the connection.
-         * @return The index of the added connection.
+         * @return The number of network connections.
          */
-        std::size_t add_connection(Connectable1D a, Spring spring);
+        [[nodiscard]] std::size_t num_connections() const noexcept { return connections_.size(); }
+
+        /**
+         * @brief Get the number of inputs of the network.
+         *
+         * @return The number of inputs.
+         */
+        [[nodiscard]] std::size_t num_inputs() const noexcept { return inputs_.size(); }
+
+        /**
+         * @brief Get the number of outputs of the network.
+         *
+         * @return The number of outputs.
+         */
+        [[nodiscard]] std::size_t num_outputs() const noexcept { return outputs_.size(); }
 
         /**
          * @brief Add a ground connection (i.e. fixed reference frame).
          *
-         * @param a The 2D network element specification and connection point.
+         * @param a The network element specification and connection point.
          * @param spring The spring acting as the connection.
-         * @return The index of the added connection.
+         * @return Reference to this network instance.
          */
-        std::size_t add_connection(Connectable2D a, Spring spring);
+        Network& add_connection(Locatable a, Spring spring = {});
 
         /**
-         * @brief Add a connection between two 1D resonator network elements.
+         * @brief Add a connection between two resonator network elements.
          *
-         * @param a The first 1D network element specification and connection point.
-         * @param b The second 1D network element specification and connection point.
+         * @param a The first network element specification and connection point.
+         * @param b The second network element specification and connection point.
          * @param Spring The spring acting as the connection.
-         * @return The index of the added connection.
+         * @return Reference to this network instance.
          */
-        std::size_t add_connection(Connectable1D a, Connectable1D b, Spring spring);
-
-        /**
-         * @brief Add a connection between a 1D and 2D resonator network element.
-         *
-         * @param a The 1D network element specification and connection point.
-         * @param b The 2D network element specification and connection point.
-         * @param Spring The spring acting as the connection.
-         * @return The index of the added connection.
-         */
-        std::size_t add_connection(Connectable1D a, Connectable2D b, Spring spring);
-
-        /**
-         * @brief Add a connection between a 2D and 1D resonator network element.
-         *
-         * @param a The 2D network element specification and connection point.
-         * @param b The 1D network element specification and connection point.
-         * @param Spring The spring acting as the connection.
-         * @return The index of the added connection.
-         */
-        std::size_t add_connection(Connectable2D a, Connectable1D b, Spring spring);
-
-        /**
-         * @brief Add a connection between two 2D resonator network elements.
-         *
-         * @param a The first 2D network element specification and connection point.
-         * @param b The second 2D network element specification and connection point.
-         * @param Spring The spring acting as the connection.
-         * @return The index of the added connection.
-         */
-        std::size_t add_connection(Connectable2D a, Connectable2D b, Spring spring);
+        Network& add_connection(Locatable a, Locatable b, Spring spring = {});
 
         /**
          * @brief Update the parameters of an existing connection.
@@ -596,42 +581,22 @@ namespace pmlib {
         void update_connection(std::size_t idx, double K, double gamma, double beta) noexcept;
 
         /**
-         * @brief Add multiple inputs.
-         *
-         * An input in the context of a resonator network is a signal that will
-         * act as an external force that injects energy into the system.
-         *
-         * @param ports The input ports.
-         * @return The index of the added inputs.
-         */
-        std::size_t add_input(std::span<const Port<>> ports);
-
-        /**
          * @brief Add an input.
          *
-         * @param port The input port.
-         * @return The index of the added input.
+         * @param locatable The locatable denoting the input.
+         * @param gain The gain multiplier for the input.
+         * @return Reference to this network instance.
          */
-        std::size_t add_input(Port<> port);
-
-        /**
-         * @brief Add multiple outputs.
-         *
-         * An output in the context of a resonator network is a point on one of
-         * the network elements that will serve as an audio output.
-         *
-         * @param ports The output ports.
-         * @return The index of the added outputs.
-         */
-        std::size_t add_output(std::span<const Port<>> ports);
+        Network& add_input(Locatable locatable, double gain = 1.0);
 
         /**
          * @brief Add an output.
          *
-         * @param port The output port.
-         * @return The index of the added output.
+         * @param locatable The locatable denoting the output.
+         * @param gain The gain multiplier for the output.
+         * @return Reference to this network instance.
          */
-        std::size_t add_output(Port<> port);
+        Network& add_output(Locatable locatable, double gain = 1.0);
 
         /**
          * @brief Attempt to finalize the construction of the nework.
@@ -671,6 +636,11 @@ namespace pmlib {
             Node a{};
             std::optional<Node> b{};
             Spring spring{};
+        };
+
+        struct ResolvedPort {
+            Node target{};
+            double gain{1.0};
         };
 
         enum StateSlice : std::size_t {
@@ -742,11 +712,11 @@ namespace pmlib {
 
         template <typename Spec>
         [[nodiscard]] std::size_t get_or_add_element(const Spec& spec);
-        [[nodiscard]] Node resolve(Connectable1D connectable);
-        [[nodiscard]] Node resolve(Connectable2D connectable);
+        [[nodiscard]] Node resolve(Locatable1D locatable);
+        [[nodiscard]] Node resolve(Locatable2D locatable);
+        [[nodiscard]] Node resolve(Locatable locatable);
 
         std::optional<std::size_t> compute_offsets();
-        Status validate() const;
         void compute_coefficients();
         void build_matrices();
         void reset_state() noexcept;
@@ -766,8 +736,8 @@ namespace pmlib {
         std::pmr::vector<Connection> connections_;
         std::pmr::vector<std::pair<std::size_t, std::size_t>> offsets_;
 
-        std::pmr::vector<std::pmr::vector<Port<Node>>> inputs_;
-        std::pmr::vector<std::pmr::vector<Port<Node>>> outputs_;
+        std::pmr::vector<ResolvedPort> inputs_;
+        std::pmr::vector<ResolvedPort> outputs_;
 
         std::size_t total_modes_{0};
         std::size_t padded_modes_{0};

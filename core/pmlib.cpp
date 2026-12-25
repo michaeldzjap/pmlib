@@ -497,7 +497,7 @@ namespace pmlib {
         using Resonator = std::conditional_t<
             std::is_same_v<Spec, Specification1D>,
             LinearResonator1D,
-            LinearResonator2D,
+            LinearResonator2D
         >;
 
         const auto [it, inserted] = spec_map_.try_emplace(&spec, elements_.size());
@@ -515,53 +515,35 @@ namespace pmlib {
         return it->second;
     }
 
-    Network::Node Network::resolve(Connectable1D connectable) {
+    Network::Node Network::resolve(Locatable1D locatable) {
         return Node1D{
-            .idx = get_or_add_element(connectable.spec),
-            .x = detail::clamp(connectable.x, 0.0, 1.0, 0.5),
+            .idx = get_or_add_element(locatable.spec),
+            .x = detail::clamp(locatable.x, 0.0, 1.0, 0.5),
         };
     }
 
-    Network::Node Network::resolve(Connectable2D connectable) {
+    Network::Node Network::resolve(Locatable2D locatable) {
         return Node2D{
-            .idx = get_or_add_element(connectable.spec),
-            .x = detail::clamp(connectable.x, 0.0, 1.0, 0.5),
-            .y = detail::clamp(connectable.y, 0.0, 1.0, 0.5),
+            .idx = get_or_add_element(locatable.spec),
+            .x = detail::clamp(locatable.x, 0.0, 1.0, 0.5),
+            .y = detail::clamp(locatable.y, 0.0, 1.0, 0.5),
         };
     }
 
-    std::size_t Network::add_connection(Connectable1D a, Spring spring) {
+    Network::Node Network::resolve(Locatable locatable) {
+        return std::visit([this](const auto& l) { return resolve(l); }, locatable);
+    }
+
+    Network& Network::add_connection(Locatable a, Spring spring) {
         connections_.push_back({resolve(a), std::nullopt, spring.sanitized()});
 
-        return connections_.size() - 1;
+        return *this;
     }
 
-    std::size_t Network::add_connection(Connectable2D a, Spring spring) {
-        connections_.push_back({resolve(a), std::nullopt, spring.sanitized()});
-
-        return connections_.size() - 1;
-    }
-
-    std::size_t Network::add_connection(Connectable1D a, Connectable1D b, Spring spring) {
+    Network& Network::add_connection(Locatable a, Locatable b, Spring spring) {
         connections_.push_back({resolve(a), resolve(b), spring.sanitized()});
 
-        return connections_.size() - 1;
-    }
-
-    std::size_t Network::add_connection(Connectable1D a, Connectable2D b, Spring spring) {
-        connections_.push_back({resolve(a), resolve(b), spring.sanitized()});
-
-        return connections_.size() - 1;
-    }
-
-    std::size_t Network::add_connection(Connectable2D a, Connectable1D b, Spring spring) {
-        return add_connection(b, a, spring);
-    }
-
-    std::size_t Network::add_connection(Connectable2D a, Connectable2D b, Spring spring) {
-        connections_.push_back({resolve(a), resolve(b), spring.sanitized()});
-
-        return connections_.size() - 1;
+        return *this;
     }
 
     void Network::update_connection(std::size_t idx, double K, double gamma, double beta) noexcept {
@@ -575,44 +557,16 @@ namespace pmlib {
         beta_[idx] = s.beta;
     }
 
-    std::size_t Network::add_input(std::span<const Port<>> ports) {
-        std::pmr::vector<Port<Node>> resolved(mr_);
+    Network& Network::add_input(Locatable locatable, double gain) {
+        inputs_.push_back({resolve(locatable), detail::clamp(gain, -1e6, 1e6, 0.0)});
 
-        resolved.reserve(ports.size());
-
-        for (const auto& port : ports) {
-            Node node = std::visit([this](const auto& c) { return resolve(c); }, port.target);
-
-            resolved.push_back({node, detail::clamp(port.gain, -1e6, 1e6, 0.0)});
-        }
-
-        inputs_.push_back(std::move(resolved));
-
-        return inputs_.size() - 1;
+        return *this;
     }
 
-    std::size_t Network::add_input(Port<> port) {
-        return add_input(std::span<const Port<>>(&port, 1));
-    }
+    Network& Network::add_output(Locatable locatable, double gain) {
+        outputs_.push_back({resolve(locatable), detail::clamp(gain, -1e6, 1e6, 0.0)});
 
-    std::size_t Network::add_output(std::span<const Port<>> ports) {
-        std::pmr::vector<Port<Node>> resolved(mr_);
-
-        resolved.reserve(ports.size());
-
-        for (const auto& port : ports) {
-            Node node = std::visit([this](const auto& c){ return resolve(c); }, port.target);
-
-            resolved.push_back({node, detail::clamp(port.gain, -1e6, 1e6, 0.0)});
-        }
-
-        outputs_.push_back(std::move(resolved));
-
-        return outputs_.size() - 1;
-    }
-
-    std::size_t Network::add_output(Port<> port) {
-        return add_output(std::span<const Port<>>(&port, 1));
+        return *this;
     }
 
     Status Network::finalize() {
@@ -626,10 +580,6 @@ namespace pmlib {
 
         if (! total) {
             return Status::NoValidModes;
-        }
-
-        if (const Status status = validate(); status != Status::Ok) {
-            return status;
         }
 
         total_modes_ = *total;
@@ -781,18 +731,6 @@ namespace pmlib {
         return cursor;
     }
 
-    Status Network::validate() const {
-        for (const auto& ports : inputs_) {
-            if (ports.empty()) return Status::InvalidPorts;
-        }
-
-        for (const auto& ports : outputs_) {
-            if (ports.empty()) return Status::InvalidPorts;
-        }
-
-        return Status::Ok;
-    }
-
     void Network::compute_coefficients() {
         const double k = oversampled_rate_.time_step;
         const double kh = oversampled_rate_.time_step_half;
@@ -853,16 +791,14 @@ namespace pmlib {
 
             double* slice = v.data();
 
-            for (const auto& ports : channels) {
-                for (const auto& port : ports) {
-                    const auto [start, end] = offsets_[node_idx(port.target)];
-                    const std::size_t nm = end - start;
+            for (const auto& port : channels) {
+                const auto [start, end] = offsets_[node_idx(port.target)];
+                const std::size_t nm = end - start;
 
-                    evaluate_chi(port.target, {chi.data(), nm});
+                evaluate_chi(port.target, {chi.data(), nm});
 
-                    for (std::size_t i = 0; i < nm; ++i) {
-                        slice[start + i] += port.gain * chi[i];
-                    }
+                for (std::size_t i = 0; i < nm; ++i) {
+                    slice[start + i] = port.gain * chi[i];
                 }
 
                 slice += padded_modes_;
