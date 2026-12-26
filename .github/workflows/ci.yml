@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux (GCC + ASan/UBSan)
+            os: ubuntu-24.04
+            build_type: Debug
+            cxx_flags: "-fsanitize=address,undefined -fno-omit-frame-pointer -Werror"
+          - name: Linux (GCC Release)
+            os: ubuntu-24.04
+            build_type: Release
+            cxx_flags: "-Werror"
+          - name: macOS (AppleClang + ASan/UBSan)
+            os: macos-14
+            build_type: Debug
+            cxx_flags: "-fsanitize=address,undefined -fno-omit-frame-pointer -Werror"
+          - name: macOS (AppleClang Release)
+            os: macos-14
+            build_type: Release
+            cxx_flags: "-Werror"
+          - name: Windows (MSVC Release)
+            os: windows-2022
+            build_type: Release
+            cxx_flags: "/WX"
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache FetchContent dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/_deps
+          key: ${{ runner.os }}-${{ matrix.build_type }}-catch2-v3.7.1
+
+      - name: Configure CMake
+        run: >
+          cmake -B build
+          -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          -DPMLIB_BUILD_TESTS=ON
+          -DPMLIB_NATIVE_ARCH=OFF
+          -DCMAKE_CXX_FLAGS="${{ matrix.cxx_flags }}"
+
+      - name: Build
+        run: cmake --build build --config ${{ matrix.build_type }} --parallel
+
+      - name: Run CTest
+        run: ctest --test-dir build -C ${{ matrix.build_type }} --output-on-failure
