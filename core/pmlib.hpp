@@ -697,13 +697,13 @@ namespace pmlib {
         using Node = std::variant<Node1D, Node2D>;
 
         struct Connection {
-            Node a{};
+            Node a;
             std::optional<Node> b{};
             Spring spring{};
         };
 
         struct ResolvedPort {
-            Node target{};
+            Node target;
             double gain{1.0};
         };
 
