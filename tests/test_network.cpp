@@ -183,13 +183,14 @@ TEST_CASE("Network reset() and update_connection() alter and restore state deter
 TEST_CASE("Network performs zero allocations during audio processing", "[network][realtime]") {
     // Switching upstream resource after finalize() triggers std::bad_alloc if any allocation occurs in process()
     struct SwitchableResource final : std::pmr::memory_resource {
-        std::pmr::memory_resource* upstream{std::pmr::new_delete_resource()};
+        bool allowAllocations{true};
 
         void* do_allocate(std::size_t bytes, std::size_t align) override {
-            return upstream->allocate(bytes, align);
+            if (!allowAllocations) throw std::bad_alloc();
+            return std::pmr::new_delete_resource()->allocate(bytes, align);
         }
         void do_deallocate(void* p, std::size_t bytes, std::size_t align) noexcept override {
-            upstream->deallocate(p, bytes, align);
+            std::pmr::new_delete_resource()->deallocate(p, bytes, align);
         }
         bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
             return this == &other;
@@ -208,7 +209,7 @@ TEST_CASE("Network performs zero allocations during audio processing", "[network
     REQUIRE(network.finalize() == pmlib::Status::Ok);
 
     // Block all further allocations
-    rtGuard.upstream = std::pmr::null_memory_resource();
+    rtGuard.allowAllocations = false;
 
     constexpr std::size_t kFrames = 64;
 
