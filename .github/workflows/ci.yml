@@ -47,19 +47,19 @@ jobs:
             build_type: Debug
             cxx_flags: "-fsanitize=address,undefined -fno-omit-frame-pointer -Werror"
           - name: Linux (GCC Release)
-            os: ubuntu-24.04
+            os: ubuntu-26.04
             build_type: Release
             cxx_flags: "-Werror"
           - name: macOS (AppleClang + ASan/UBSan)
-            os: macos-14
+            os: macos-latest
             build_type: Debug
             cxx_flags: "-fsanitize=address,undefined -fno-omit-frame-pointer -Werror"
           - name: macOS (AppleClang Release)
-            os: macos-14
+            os: macos-latest
             build_type: Release
             cxx_flags: "-Werror"
           - name: Windows (MSVC Release)
-            os: windows-2022
+            os: windows-latest
             build_type: Release
             cxx_flags: "/WX"
 
