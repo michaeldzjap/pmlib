@@ -3,15 +3,15 @@
 #include "SC_PlugIn.hpp"
 #include "pmlib.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory_resource>
 #include <new>
-#include <optional>
-#include <ranges>
 #include <utility>
+#include <variant>
 #include <vector>
 
 extern InterfaceTable* ft;
@@ -67,7 +67,7 @@ namespace pmlib_ugens {
         }
 
         bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
-            if (const auto* sc = dynamic_cast<const SCWorldMemoryResource*>(other)) {
+            if (const auto* sc = dynamic_cast<const SCWorldMemoryResource*>(&other)) {
                 return world_ == sc->world_;
             }
 
@@ -79,8 +79,8 @@ namespace pmlib_ugens {
     };
 
     enum class Opcode : int {
-        Specification1D = 1,    // [1, gamma, kappa, sigma0, sigma1, mass, maxModes]
-        Specification2D,        // [2, gamma, kappa, sigma0, sigma1, mass, eps, maxModes]
+        Specification1D = 1,    // [1, maxModes, gamma, kappa, sigma0, sigma1, mass]
+        Specification2D,        // [2, maxModes, gamma, kappa, sigma0, sigma1, mass, eps]
         Connection1D,           // [3, elem, x, K, gamma, beta]
         Connection2D,           // [4, elem, x, y, K, gamma, beta]
         Connection1D1D,         // [5, elemA, xa, elemB, xb, K, gamma, beta]
@@ -137,7 +137,6 @@ namespace pmlib_ugens {
 
     private:
         static constexpr std::size_t kHeaderSize = 4;
-        static constexpr std::size_t kMinInstructionSize = 4; // shortest instruction: opcode + 3 operands (kInput1D / kOutput1D)
 
         [[nodiscard]] bool initialize();
         [[nodiscard]] bool parse_bytecode(std::size_t bytecodeSize);

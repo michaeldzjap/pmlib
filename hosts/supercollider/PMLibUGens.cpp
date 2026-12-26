@@ -1,7 +1,11 @@
 #include "PMLibUGens.hpp"
 
+#include <array>
+#include <cassert>
 #include <cmath>
 #include <concepts>
+#include <optional>
+#include <span>
 
 InterfaceTable* ft;
 
@@ -45,17 +49,17 @@ namespace pmlib_ugens {
             ready_ = false;
         }
 
-        set_calc_function<Network, &Network::next()>();
+        set_calc_function<Network, &Network::next>();
     }
 
-    bool Network::initialize(std::size_t bytecodeSize, std::size_t numAudioInputs) {
+    bool Network::initialize() {
         const auto totalInputs = static_cast<std::size_t>(numInputs());
         const auto bytecodeSize = to_integral<std::size_t>(in0(2), 0, totalInputs, 0);
 
         numAudioInputs_ = to_integral<std::size_t>(in0(3), 0, totalInputs, 0);
-        const std::size_t availableAudio = (audioStart_ <= totalInputs) ? (totalInputs - audioStart_) : 0;
-
         audioStart_ = kHeaderSize + bytecodeSize;
+
+        const std::size_t availableAudio = (audioStart_ <= totalInputs) ? (totalInputs - audioStart_) : 0;
 
         if (bytecodeSize == 0 || numAudioInputs_ > availableAudio) {
             return false;
@@ -74,14 +78,14 @@ namespace pmlib_ugens {
         const auto numOutChannels = static_cast<std::size_t>(numOutputs());
 
         if (! ready_) {
-            for (std::size_t i = 0; i < numOutChans; ++i) {
+            for (std::size_t i = 0; i < numOutChannels; ++i) {
                 Clear(inNumSamples, out(static_cast<uint32>(i)));
             }
 
             return;
         }
 
-        network_.process({mInBuf + audioStart_, numAudioInputs_}, {mOutBuf, numOutChans}, static_cast<std::size_t>(inNumSamples));
+        network_.process({mInBuf + audioStart_, numAudioInputs_}, {mOutBuf, numOutChannels}, static_cast<std::size_t>(inNumSamples));
     }
 
     bool Network::parse_bytecode(std::size_t bytecodeSize) {
@@ -291,10 +295,11 @@ namespace pmlib_ugens {
                     if (! locatable) return false;
 
                     if (op == Opcode::Input2D) {
-                        net_.add_input(*locatable, gain);
+                        network_.add_input(*locatable, gain);
                     } else {
-                        net_.add_output(*locatable, gain);
+                        network_.add_output(*locatable, gain);
                     }
+
                     break;
                 }
 

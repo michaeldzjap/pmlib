@@ -176,12 +176,10 @@ PMResonator2D : PMResonator {
     var <eps;
 
     *new { |gamma = 100.0, kappa = 0.1, sigma0 = 0.65, sigma1 = 0.005, mass = 0.01, eps = 1.0, maxModes = 150|
-        ^super.new.init(gamma, kappa, sigma0, sigma1, mass, maxModes, eps);
+        ^super.new(gamma, kappa, sigma0, sigma1, mass, maxModes).initEps(eps);
     }
 
-    init { |gamma, kappa, sigma0, sigma1, mass, maxModes, eps|
-        super.init(gamma, kappa, sigma0, sigma1, mass, maxModes);
-
+    initEps { |eps|
         this.eps = eps;
     }
 
@@ -202,7 +200,7 @@ PMResonator2D : PMResonator {
     }
 
     asBytecode {
-        ^[2, maxModes, gamma, kappa, sigma0, sigma1, mass, eps];
+        ^[2, this.maxModes, gamma, kappa, sigma0, sigma1, mass, eps];
     }
 }
 
@@ -275,8 +273,8 @@ PMNetworkDef {
 
             connections.addAll(
                 switch(a.dimension)
-                { 1 } { [3, idxA, a.location, spring.k, spring.gamma, spring.beta] }
-                { 2 } { [4, idxA] ++ a.location.asArray ++ [spring.k, spring.gamma, spring.beta] }
+                { 1 } { [3, idxA, a.location, resolvedSpring.k, resolvedSpring.gamma, resolvedSpring.beta] }
+                { 2 } { [4, idxA] ++ a.location.asArray ++ [resolvedSpring.k, resolvedSpring.gamma, resolvedSpring.beta] }
             );
         } {
             resolvedSpring = spring ?? { PMSpring.new };
@@ -286,13 +284,13 @@ PMNetworkDef {
                 switch(a.dimension)
                 { 1 } {
                     switch(b.dimension)
-                    { 1 } { [5, idxA, a.location, idxB, b.location, spring.k, spring.gamma, spring.beta] }
-                    { 2 } { [6, idxA, a.location, idxB] ++ b.location.asArray ++ [spring.k, spring.gamma, spring.beta] }
+                    { 1 } { [5, idxA, a.location, idxB, b.location, resolvedSpring.k, resolvedSpring.gamma, resolvedSpring.beta] }
+                    { 2 } { [6, idxA, a.location, idxB] ++ b.location.asArray ++ [resolvedSpring.k, resolvedSpring.gamma, resolvedSpring.beta] }
                 }
                 { 2 } {
                     switch(b.dimension)
-                    { 1 } { [7, idxA] ++ a.location.asArray ++ [idxB, b.location, spring.k, spring.gamma, spring.beta] }
-                    { 2 } { [8, idxA] ++ a.location.asArray ++ [idxB] ++ b.location.asArray ++ [spring.k, spring.gamma, spring.beta] }
+                    { 1 } { [7, idxA] ++ a.location.asArray ++ [idxB, b.location, resolvedSpring.k, resolvedSpring.gamma, resolvedSpring.beta] }
+                    { 2 } { [8, idxA] ++ a.location.asArray ++ [idxB] ++ b.location.asArray ++ [resolvedSpring.k, resolvedSpring.gamma, resolvedSpring.beta] }
                 }
             );
         };
