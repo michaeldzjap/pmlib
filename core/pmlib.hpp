@@ -62,6 +62,11 @@ namespace pmlib {
     public:
         using value_type = T;
 
+        template <typename U>
+        struct rebind {
+            using other = AlignedPmrAllocator<U, Alignment>;
+        };
+
         AlignedPmrAllocator() noexcept : mr_(std::pmr::get_default_resource()) {}
         AlignedPmrAllocator(std::pmr::memory_resource* mr) noexcept : mr_(mr ? mr : std::pmr::get_default_resource()) {}
 
@@ -130,6 +135,9 @@ namespace pmlib {
         InvalidSpecification,
         NoValidModes,
     };
+
+    struct Specification1D;
+    struct Specification2D;
 
     struct Locatable1D {
         const Specification1D& spec;
@@ -210,9 +218,35 @@ namespace pmlib {
     /**
      * @brief Parameters for describing a stiff, damped 1D resonator.
      */
-    struct Specification1D : Specification {
+    struct Specification1D {
+        double gamma{100.0};
+        double kappa{0.3};
+        double sigma0{1.2};
+        double sigma1{3e-5};
+        double mass{0.0023};
+        std::size_t max_modes{150};
+
+        [[nodiscard]] constexpr operator Specification() const noexcept {
+            return Specification{
+                .gamma = gamma,
+                .kappa = kappa,
+                .sigma0 = sigma0,
+                .sigma1 = sigma1,
+                .mass = mass,
+                .max_modes = max_modes,
+            };
+        }
+
         [[nodiscard]] constexpr Specification1D sanitized() const noexcept {
-            return Specification1D{Specification::sanitized()};
+            const auto s = static_cast<Specification>(*this).sanitized();
+            return Specification1D{
+                .gamma = s.gamma,
+                .kappa = s.kappa,
+                .sigma0 = s.sigma0,
+                .sigma1 = s.sigma1,
+                .mass = s.mass,
+                .max_modes = s.max_modes,
+            };
         }
 
         [[nodiscard]] Locatable1D at(double x) const& noexcept {
@@ -225,16 +259,36 @@ namespace pmlib {
     /**
      * @brief Parameters for describing a stiff, damped 2D resonator.
      */
-    struct Specification2D : Specification {
-        /**
-         * Aspect ratio @f$ \epsilon = \frac{L_x}{L_y} @f$.
-         */
+    struct Specification2D {
+        double gamma{100.0};
+        double kappa{0.3};
+        double sigma0{1.2};
+        double sigma1{3e-5};
+        double mass{0.0023};
         double eps{1.45};
+        std::size_t max_modes{150};
+
+        [[nodiscard]] constexpr operator Specification() const noexcept {
+            return Specification{
+                .gamma = gamma,
+                .kappa = kappa,
+                .sigma0 = sigma0,
+                .sigma1 = sigma1,
+                .mass = mass,
+                .max_modes = max_modes,
+            };
+        }
 
         [[nodiscard]] constexpr Specification2D sanitized() const noexcept {
+            const auto s = static_cast<Specification>(*this).sanitized();
             return Specification2D{
-                Specification::sanitized(),
-                detail::clamp(eps, 1e-4, 1e4, 1.0),
+                .gamma = s.gamma,
+                .kappa = s.kappa,
+                .sigma0 = s.sigma0,
+                .sigma1 = s.sigma1,
+                .mass = s.mass,
+                .eps = detail::clamp(eps, 1e-4, 1e4, 1.0),
+                .max_modes = s.max_modes,
             };
         }
 

@@ -136,14 +136,14 @@ namespace pmlib_ugens {
 
                     assert(specs_.size() < specs_.capacity());
 
-                    specs_.emplace_back(pmlib::Specification1D{{
+                    specs_.emplace_back(pmlib::Specification1D{
                         .gamma = gamma,
                         .kappa = kappa,
                         .sigma0 = sigma0,
                         .sigma1 = sigma1,
                         .mass = mass,
                         .max_modes = to_integral<std::size_t>(maxModes, 1, 100000, 1),
-                    }});
+                    });
 
                     break;
                 }
@@ -157,14 +157,15 @@ namespace pmlib_ugens {
 
                     assert(specs_.size() < specs_.capacity());
 
-                    specs_.emplace_back(pmlib::Specification2D{{
+                    specs_.emplace_back(pmlib::Specification2D{
                         .gamma = gamma,
                         .kappa = kappa,
                         .sigma0 = sigma0,
                         .sigma1 = sigma1,
                         .mass = mass,
+                        .eps = eps,
                         .max_modes = to_integral<std::size_t>(maxModes, 1, 100000, 1),
-                    }, eps});
+                    });
 
                     break;
                 }

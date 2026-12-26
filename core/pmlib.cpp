@@ -159,7 +159,7 @@ namespace pmlib {
     ) : factor_(std::clamp(factor, 2, 32)),
         num_channels_(num_channels),
         num_taps_(std::max(1, num_taps)),
-        taps_(static_cast<std::size_t>(factor * num_taps_), 0.0, mr),
+        taps_(static_cast<std::size_t>(factor_ * num_taps_), 0.0, mr),
         history_(num_channels_ * static_cast<std::size_t>(num_taps_), 0.0, mr) {
         design_polyphase_taps(factor_, num_taps_, beta, 1.0, taps_, mr);
     }
@@ -189,7 +189,7 @@ namespace pmlib {
 
         for (std::size_t i = 0; i < nc; ++i) {
             const double v = inputs[i];
-            double* history = &history[i * nt];
+            double* history = &history_[i * nt];
 
             for (std::size_t j = 0; j < k; ++j) {
                 history[write_pos_ + j] += taps[j] * v;
@@ -206,9 +206,10 @@ namespace pmlib {
 
         const std::size_t no = std::min(num_channels_, outputs.size());
         const std::size_t nt = static_cast<std::size_t>(num_taps_);
+        const std::size_t read_pos = (write_pos_ == 0) ? (nt - 1) : (write_pos_ - 1);
 
         for (std::size_t i = 0; i < no; ++i) {
-            outputs[i] = history_[i * nt + write_pos_];
+            outputs[i] = history_[i * nt + read_pos];
         }
     }
 
@@ -221,7 +222,7 @@ namespace pmlib {
     ) : factor_(std::clamp(factor, 2, 32)),
         num_channels_(num_channels),
         num_taps_(std::max(1, num_taps)),
-        taps_(static_cast<std::size_t>(factor * num_taps_), 0.0, mr),
+        taps_(static_cast<std::size_t>(factor_ * num_taps_), 0.0, mr),
         history_(num_channels_ * static_cast<std::size_t>(num_taps_), 0.0, mr) {
         design_polyphase_taps(factor_, num_taps_, beta, static_cast<double>(factor_), taps_, mr);
     }
@@ -469,11 +470,11 @@ namespace pmlib {
 
     Network::Network(
         double eps0, double sample_rate, int oversample_factor, std::pmr::memory_resource* mr
-    ) : mr_(mr ? mr : std::pmr::get_default_resource()),
-        eps0_(detail::clamp(eps0, 1e-18, 1e6, 1e-3)),
-        oversample_factor_(std::clamp(oversample_factor, 1, 32)),
+    ) : eps0_(detail::clamp(eps0, 1e-18, 1e6, 1e-3)),
         rate_(sample_rate),
-        oversampled_rate_(rate_.value * static_cast<double>(oversample_factor_)),
+        oversampled_rate_(rate_.value * static_cast<double>(std::clamp(oversample_factor, 1, 32))),
+        oversample_factor_(std::clamp(oversample_factor, 1, 32)),
+        mr_(mr ? mr : std::pmr::get_default_resource()),
         spec_map_(mr),
         elements_(mr),
         connections_(mr),
@@ -489,10 +490,10 @@ namespace pmlib {
         g_(mr),
         pi_(mr),
         po_(mr),
-        oversampled_inputs_(mr),
-        oversampled_outputs_(mr),
         block_inputs_(mr),
-        block_outputs_(mr) {}
+        block_outputs_(mr),
+        oversampled_inputs_(mr),
+        oversampled_outputs_(mr) {}
 
     Network& Network::add_connection(Locatable a, Spring spring) {
         connections_.push_back({resolve(a), std::nullopt, spring.sanitized()});
