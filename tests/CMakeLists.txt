@@ -19,7 +19,13 @@ target_link_libraries(pmlib_tests PRIVATE
     Catch2::Catch2WithMain
 )
 
-if(NOT MSVC)
+set_target_properties(pmlib_tests PROPERTIES
+    COMPILE_WARNING_AS_ERROR ON
+)
+
+if(MSVC)
+    target_compile_options(pmlib_tests PRIVATE /W4 /EHsc)
+else()
     target_compile_options(pmlib_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 

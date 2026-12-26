@@ -23,10 +23,13 @@ add_library(pmlib::core ALIAS pmlib)
 target_include_directories(pmlib PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/core"
 )
-set_target_properties(pmlib PROPERTIES POSITION_INDEPENDENT_CODE ON)
+set_target_properties(pmlib PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    COMPILE_WARNING_AS_ERROR ON
+)
 
 if(MSVC)
-    target_compile_options(pmlib PRIVATE $<$<CONFIG:Release>:/O2> /W4 /fp:precise)
+    target_compile_options(pmlib PRIVATE $<$<CONFIG:Release>:/O2> /W4 /EHsc /fp:precise)
     if(PMLIB_NATIVE_ARCH)
         target_compile_options(pmlib PRIVATE /arch:AVX2)
     endif()
