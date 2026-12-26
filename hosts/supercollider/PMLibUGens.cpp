@@ -1,107 +1,315 @@
-#include "SC_PlugIn.h"
-#include "pmlib.hpp"
+#include "PMLibUGens.hpp"
 
-#include <bit>
-#include <cstddef>
-#include <cstdint>
-#include <limits>
-#include <memory>
-#include <memory_resource>
-#include <new>
+#include <cmath>
+#include <concepts>
 
-static InterfaceTable* ft;
+InterfaceTable* ft;
 
 namespace {
 
-    class SCWorldMemoryResource final : public std::pmr::memory_resource {
-    public:
-        explicit SCWorldMemoryResource(World* world) noexcept : world_(world) {}
-
-    protected:
-        static constexpr std::size_t kSCNativeAlign = 16;
-
-        void* do_allocate(std::size_t bytes, std::size_t alignment) override {
-            if (alignment <= kSCNativeAlign) {
-                void* raw = RTAlloc(world_, bytes);
-
-                if (! raw) {
-                    throw std::bad_alloc();
-                }
-
-                return raw;
-            }
-
-            if (! std::has_single_bit(alignment) || bytes > std::numeric_limits<std::size_t>::max() - alignment - sizeof(void*)) {
-                throw std::bad_array_new_length();
-            }
-
-            const std::size_t total = bytes + alignment + sizeof(void*);
-            void* raw = RTAlloc(world_, total);
-
-            if (! raw) {
-                throw std::bad_alloc();
-            }
-
-            const std::uintptr_t addr = reinterpret_cast<std::uintptr_t>(raw) + sizeof(void*);
-            const std::uintptr_t aligned = (addr + (alignment - 1)) & ~(alignment - 1);
-
-            reinterpret_cast<void**>(aligned)[-1] = raw;
-
-            return reinterpret_cast<void*>(aligned);
+    template <std::integral T>
+    [[nodiscard]] constexpr T to_integral(double v, T lo, T hi, T fallback) noexcept {
+        if (! std::isfinite(v) || v < static_cast<double>(lo) || v > static_cast<double>(hi)) {
+            return fallback;
         }
 
-        void do_deallocate(void* p, std::size_t /* bytes */, std::size_t alignment) noexcept override {
-            if (! p) return;
+        return static_cast<T>(v);
+    }
 
-            if (alignment <= kSCNativeAlign) {
-                RTFree(world_, p);
+    template <typename Spec, typename... Coords>
+    [[nodiscard]] auto get_locatable(
+        std::span<const pmlib_ugens::Network::Specification> specs, double rawIdx, Coords... coords
+    ) noexcept -> std::optional<decltype(std::declval<const Spec&>().at(coords...))> {
+        const auto idx = to_integral<std::size_t>(rawIdx, 0, specs.size(), specs.size());
 
-                return;
-            }
+        if (idx >= specs.size()) return std::nullopt;
 
-            void* raw = reinterpret_cast<void**>(p)[-1];
-
-            RTFree(world_, raw);
+        if (const auto* spec = std::get_if<Spec>(&specs[idx])) {
+            return spec->at(coords...);
         }
 
-        bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
-            if (const auto* sc = dynamic_cast<const SCWorldMemoryResource*>(other)) {
-                return world_ == sc->world_;
-            }
-
-            return false;
-        }
-
-    private:
-        World* world_;
-    };
-
-    enum class Opcode : int {
-        AddElement1D = 1,           // [1, gamma, kappa, sigma0, sigma1, mass, maxModes]
-        AddElement2D = 2,           // [2, gamma, kappa, sigma0, sigma1, mass, eps, maxModes]
-        AddConnection1D = 3,        // [3, elem, x, K, gamma, beta]
-        AddConnection2D = 4,        // [4, elem, x, y, K, gamma, beta]
-        AddConnection1D1D = 5,      // [5, elemA, xa, elemB, xb, K, gamma, beta]
-        AddConnection1D2D = 6,      // [6, elemA, xa, elemB, xb, yb, K, gamma, beta]
-        AddConnection2D1D = 7,      // [7, elemA, xa, ya, elemB, xb, K, gamma, beta]
-        AddConnection2D2D = 8,      // [8, elemA, xa, ya, elemB, xb, yb, K, gamma, beta]
-        AddInput1D = 9,             // [9, elem, x, gain]
-        AddInput2D = 10,            // [10, elem, x, y, gain]
-        AddOutput1D = 11,           // [11, elem, x, gain]
-        AddOutput2D = 12,           // [12, elem, x, y, gain]
-    };
+        return std::nullopt;
+    }
 
 } // namespace
 
-struct Network : public Unit {
-    bool constructed = false;
-    SCWorldMemoryResource* mr = nullptr;
-    std::unique_ptr<pmlib::Network, pmlib::PmrDeleter<pmlib::Network>> network;
+namespace pmlib_ugens {
 
-    std::size_t num_inputs = 0;
-    std::size_t num_outputs = 0;
-    std::size_t num_connections = 0;
+    Network::Network() noexcept :
+        mr_(mWorld),
+        network_(static_cast<double>(in0(1)), sampleRate(), to_integral<int>(in0(0), 1, 32, 1), &mr_),
+        specs_(&mr_) {
+        try {
+            ready_ = initialize();
+        } catch (...) {
+            ready_ = false;
+        }
 
-    pmlib::AlignedVector<double> in;
-    pmlib::AlignedVector<double> out;
-};
+        set_calc_function<Network, &Network::next()>();
+    }
+
+    bool Network::initialize(std::size_t bytecodeSize, std::size_t numAudioInputs) {
+        const auto totalInputs = static_cast<std::size_t>(numInputs());
+        const auto bytecodeSize = to_integral<std::size_t>(in0(2), 0, totalInputs, 0);
+
+        numAudioInputs_ = to_integral<std::size_t>(in0(3), 0, totalInputs, 0);
+        const std::size_t availableAudio = (audioStart_ <= totalInputs) ? (totalInputs - audioStart_) : 0;
+
+        audioStart_ = kHeaderSize + bytecodeSize;
+
+        if (bytecodeSize == 0 || numAudioInputs_ > availableAudio) {
+            return false;
+        }
+
+        specs_.reserve(bytecodeSize / kMinInstructionSize + 1);
+
+        if (! parse_bytecode(bytecodeSize) || network_.finalize() != pmlib::Status::Ok) {
+            return false;
+        }
+
+        return true;
+    }
+
+    void Network::next(int inNumSamples) noexcept {
+        const auto numOutChannels = static_cast<std::size_t>(numOutputs());
+
+        if (! ready_) {
+            for (std::size_t i = 0; i < numOutChans; ++i) {
+                Clear(inNumSamples, out(static_cast<uint32>(i)));
+            }
+
+            return;
+        }
+
+        network_.process({mInBuf + audioStart_, numAudioInputs_}, {mOutBuf, numOutChans}, static_cast<std::size_t>(inNumSamples));
+    }
+
+    bool Network::parse_bytecode(std::size_t bytecodeSize) {
+        const std::size_t end = kHeaderSize + bytecodeSize;
+
+        if (end > static_cast<std::size_t>(numInputs())) {
+            return false;
+        }
+
+        std::size_t cursor = kHeaderSize;
+
+        auto read = [&]<auto Param>() noexcept {
+            constexpr std::size_t N = []() consteval {
+                if constexpr (std::same_as<decltype(Param), Opcode>) {
+                    return operand_count(Param);
+                } else {
+                    return static_cast<std::size_t>(Param);
+                }
+            }();
+
+            if (cursor + N > end) {
+                return std::optional<std::array<double, N>>{std::nullopt};
+            }
+
+            std::array<double, N> values{};
+
+            for (std::size_t i = 0; i < N; ++i) {
+                values[i] = static_cast<double>(in0(static_cast<uint32>(cursor++)));
+            }
+
+            return std::optional<std::array<double, N>>{values};
+        };
+
+        while (cursor < end) {
+            const auto rawOp = read<1>();
+
+            if (! rawOp) return false;
+
+            const auto op = static_cast<Opcode>(to_integral<int>((*rawOp)[0], kMinOpcode, kMaxOpcode, -1));
+
+            switch (op) {
+                case Opcode::Specification1D: {
+                    const auto args = read<Opcode::Specification1D>();
+
+                    if (! args) return false;
+
+                    const auto [maxModes, gamma, kappa, sigma0, sigma1, mass] = *args;
+
+                    assert(specs_.size() < specs_.capacity());
+
+                    specs_.emplace_back(pmlib::Specification1D{{
+                        .gamma = gamma,
+                        .kappa = kappa,
+                        .sigma0 = sigma0,
+                        .sigma1 = sigma1,
+                        .mass = mass,
+                        .max_modes = to_integral<std::size_t>(maxModes, 1, 100000, 1),
+                    }});
+
+                    break;
+                }
+
+                case Opcode::Specification2D: {
+                    const auto args = read<Opcode::Specification2D>();
+
+                    if (! args) return false;
+
+                    const auto [maxModes, gamma, kappa, sigma0, sigma1, mass, eps] = *args;
+
+                    assert(specs_.size() < specs_.capacity());
+
+                    specs_.emplace_back(pmlib::Specification2D{{
+                        .gamma = gamma,
+                        .kappa = kappa,
+                        .sigma0 = sigma0,
+                        .sigma1 = sigma1,
+                        .mass = mass,
+                        .max_modes = to_integral<std::size_t>(maxModes, 1, 100000, 1),
+                    }, eps});
+
+                    break;
+                }
+
+                case Opcode::Connection1D: {
+                    const auto args = read<Opcode::Connection1D>();
+
+                    if (! args) return false;
+
+                    const auto [idxA, xA, k, gamma, beta] = *args;
+                    const auto a = get_locatable<pmlib::Specification1D>(specs_, idxA, xA);
+
+                    if (! a) return false;
+
+                    network_.add_connection(*a, pmlib::Spring{k, gamma, beta});
+
+                    break;
+                }
+
+                case Opcode::Connection2D: {
+                    const auto args = read<Opcode::Connection2D>();
+
+                    if (! args) return false;
+
+                    const auto [idxA, xA, yA, k, gamma, beta] = *args;
+                    const auto a = get_locatable<pmlib::Specification2D>(specs_, idxA, xA, yA);
+
+                    if (! a) return false;
+
+                    network_.add_connection(*a, pmlib::Spring{k, gamma, beta});
+
+                    break;
+                }
+
+                case Opcode::Connection1D1D: {
+                    const auto args = read<Opcode::Connection1D1D>();
+
+                    if (! args) return false;
+
+                    const auto [idxA, xA, idxB, xB, k, gamma, beta] = *args;
+                    const auto a = get_locatable<pmlib::Specification1D>(specs_, idxA, xA);
+                    const auto b = get_locatable<pmlib::Specification1D>(specs_, idxB, xB);
+
+                    if (! a || ! b) return false;
+
+                    network_.add_connection(*a, *b, pmlib::Spring{k, gamma, beta});
+
+                    break;
+                }
+
+                case Opcode::Connection1D2D: {
+                    const auto args = read<Opcode::Connection1D2D>();
+
+                    if (! args) return false;
+
+                    const auto [idxA, xA, idxB, xB, yB, k, gamma, beta] = *args;
+                    const auto a = get_locatable<pmlib::Specification1D>(specs_, idxA, xA);
+                    const auto b = get_locatable<pmlib::Specification2D>(specs_, idxB, xB, yB);
+
+                    if (! a || ! b) return false;
+
+                    network_.add_connection(*a, *b, pmlib::Spring{k, gamma, beta});
+
+                    break;
+                }
+
+                case Opcode::Connection2D1D: {
+                    const auto args = read<Opcode::Connection2D1D>();
+
+                    if (! args) return false;
+
+                    const auto [idxA, xA, yA, idxB, xB, k, gamma, beta] = *args;
+                    const auto a = get_locatable<pmlib::Specification2D>(specs_, idxA, xA, yA);
+                    const auto b = get_locatable<pmlib::Specification1D>(specs_, idxB, xB);
+
+                    if (! a || ! b) return false;
+
+                    network_.add_connection(*a, *b, pmlib::Spring{k, gamma, beta});
+
+                    break;
+                }
+
+                case Opcode::Connection2D2D: {
+                    const auto args = read<Opcode::Connection2D2D>();
+
+                    if (! args) return false;
+
+                    const auto [idxA, xA, yA, idxB, xB, yB, k, gamma, beta] = *args;
+                    const auto a = get_locatable<pmlib::Specification2D>(specs_, idxA, xA, yA);
+                    const auto b = get_locatable<pmlib::Specification2D>(specs_, idxB, xB, yB);
+
+                    if (! a || ! b) return false;
+
+                    network_.add_connection(*a, *b, pmlib::Spring{k, gamma, beta});
+
+                    break;
+                }
+
+                case Opcode::Input1D:
+                case Opcode::Output1D: {
+                    const auto args = read<Opcode::Input1D>();
+
+                    if (! args) return false;
+
+                    const auto [idx, x, gain] = *args;
+                    const auto locatable = get_locatable<pmlib::Specification1D>(specs_, idx, x);
+
+                    if (! locatable) return false;
+
+                    if (op == Opcode::Input1D) {
+                        network_.add_input(*locatable, gain);
+                    } else {
+                        network_.add_output(*locatable, gain);
+                    }
+
+                    break;
+                }
+
+                case Opcode::Input2D:
+                case Opcode::Output2D: {
+                    const auto args = read<Opcode::Input2D>();
+
+                    if (! args) return false;
+
+                    const auto [idx, x, y, gain] = *args;
+                    const auto locatable = get_locatable<pmlib::Specification2D>(specs_, idx, x, y);
+
+                    if (! locatable) return false;
+
+                    if (op == Opcode::Input2D) {
+                        net_.add_input(*locatable, gain);
+                    } else {
+                        net_.add_output(*locatable, gain);
+                    }
+                    break;
+                }
+
+                default:
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+} // namespace pmlib_ugens
+
+PluginLoad(PMLibUGens) {
+    ft = inTable;
+
+    registerUnit<pmlib_ugens::Network>(ft, "PMNetwork");
+}

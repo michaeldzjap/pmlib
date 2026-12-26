@@ -5,16 +5,20 @@ if(NOT SC_PATH)
     message(FATAL_ERROR "Please set -DSC_PATH=/path/to/supercollider")
 endif()
 
-if(NOT EXISTS "${SC_PATH}/include/plugin_interface/SC_PlugIn.h")
-    message(FATAL_ERROR "SC_PlugIn.h not found under ${SC_PATH}/include/plugin_interface")
+if(NOT EXISTS "${SC_PATH}/include/plugin_interface/SC_PlugIn.hpp")
+    message(FATAL_ERROR "SC_PlugIn.hpp not found under ${SC_PATH}/include/plugin_interface")
 endif()
 
 function(add_sc_plugin target_name)
     add_library(${target_name} MODULE
-        ModalNetwork.cpp
+        PMLibUGens.hpp
+        PMLibUGens.cpp
     )
 
+    target_compile_features(${target_name} PRIVATE cxx_std_23)
+
     target_include_directories(${target_name} PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}"
         "${SC_PATH}/include/plugin_interface"
         "${SC_PATH}/include/common"
         "${SC_PATH}/common"
@@ -38,21 +42,21 @@ function(add_sc_plugin target_name)
     endif()
 endfunction()
 
-add_sc_plugin(ModalNetwork)
+add_sc_plugin(PMLibUGens)
 
 if(SUPERNOVA)
-    add_sc_plugin(ModalNetwork_supernova)
-    target_compile_definitions(ModalNetwork_supernova PRIVATE NOVA_SIMD)
-    target_include_directories(ModalNetwork_supernova PRIVATE
+    add_sc_plugin(PMLibUGens_supernova)
+    target_compile_definitions(PMLibUGens_supernova PRIVATE NOVA_SIMD)
+    target_include_directories(PMLibUGens_supernova PRIVATE
         "${SC_PATH}/external_libraries/nova-simd"
     )
 endif()
 
-# Install binary + sc/ModalNetwork.sc into SuperCollider's Extensions folder
-set(INSTALL_DIR "${CMAKE_INSTALL_PREFIX}/ModalNetwork" CACHE PATH "Extension install directory")
-install(TARGETS ModalNetwork DESTINATION "${INSTALL_DIR}")
+# Install binary + sc/PMLibUGens.sc into SuperCollider's Extensions folder
+set(INSTALL_DIR "${CMAKE_INSTALL_PREFIX}/PMLibUGens" CACHE PATH "Extension install directory")
+install(TARGETS PMLibUGens DESTINATION "${INSTALL_DIR}")
 if(SUPERNOVA)
-    install(TARGETS ModalNetwork_supernova DESTINATION "${INSTALL_DIR}")
+    install(TARGETS PMLibUGens_supernova DESTINATION "${INSTALL_DIR}")
 endif()
-install(FILES sc/ModalNetwork.sc DESTINATION "${INSTALL_DIR}/Classes")
+install(FILES sc/PMLibUGens.sc DESTINATION "${INSTALL_DIR}/Classes")
 install(DIRECTORY sc/HelpSource DESTINATION "${INSTALL_DIR}")

@@ -490,49 +490,9 @@ namespace pmlib {
         pi_(mr),
         po_(mr),
         oversampled_inputs_(mr),
-        oversampled_outputs_(mr) {}
-
-    template <typename Spec>
-    std::size_t Network::get_or_add_element(const Spec& spec) {
-        using Resonator = std::conditional_t<
-            std::is_same_v<Spec, Specification1D>,
-            LinearResonator1D,
-            LinearResonator2D
-        >;
-
-        const auto [it, inserted] = spec_map_.try_emplace(&spec, elements_.size());
-
-        if (inserted) {
-            try {
-                elements_.emplace_back(make_element<Resonator>(spec, oversampled_rate_));
-            } catch (...) {
-                spec_map_.erase(it);
-
-                throw;
-            }
-        }
-
-        return it->second;
-    }
-
-    Network::Node Network::resolve(Locatable1D locatable) {
-        return Node1D{
-            .idx = get_or_add_element(locatable.spec),
-            .x = detail::clamp(locatable.x, 0.0, 1.0, 0.5),
-        };
-    }
-
-    Network::Node Network::resolve(Locatable2D locatable) {
-        return Node2D{
-            .idx = get_or_add_element(locatable.spec),
-            .x = detail::clamp(locatable.x, 0.0, 1.0, 0.5),
-            .y = detail::clamp(locatable.y, 0.0, 1.0, 0.5),
-        };
-    }
-
-    Network::Node Network::resolve(Locatable locatable) {
-        return std::visit([this](const auto& l) { return resolve(l); }, locatable);
-    }
+        oversampled_outputs_(mr),
+        block_inputs_(mr),
+        block_outputs_(mr) {}
 
     Network& Network::add_connection(Locatable a, Spring spring) {
         connections_.push_back({resolve(a), std::nullopt, spring.sanitized()});
@@ -591,6 +551,8 @@ namespace pmlib {
         const std::size_t ni = inputs_.size();
         const std::size_t no = outputs_.size();
 
+        block_inputs_.assign(ni, 0.0);
+        block_outputs_.assign(no, 0.0);
         oversampled_inputs_.assign(ni, 0.0);
         oversampled_outputs_.assign(no, 0.0);
 
@@ -625,6 +587,14 @@ namespace pmlib {
         } else {
             tick_oversampled(inputs, outputs);
         }
+    }
+
+    void Network::process(std::span<const float* const> inputs, std::span<float* const> outputs, std::size_t num_frames) noexcept {
+        process_impl<float>(inputs, outputs, num_frames);
+    }
+
+    void Network::process(std::span<const double* const> inputs, std::span<double* const> outputs, std::size_t num_frames) noexcept {
+        process_impl<double>(inputs, outputs, num_frames);
     }
 
     void Network::tick_internal(std::span<const double> inputs, std::span<double> outputs) noexcept {
@@ -708,6 +678,59 @@ namespace pmlib {
         if (decimator_) {
             decimator_->pull(outputs);
         }
+    }
+
+    template <std::floating_point Sample>
+    void Network::process_impl(std::span<const Sample* const> inputs, std::span<Sample* const> outputs, std::size_t num_frames) noexcept {
+        if (num_frames == 0) return;
+
+        const std::size_t ni = std::min(inputs_.size(), inputs.size());
+        const std::size_t no = std::min(outputs_.size(), outputs.size());
+
+        for (std::size_t i = no; i < outputs.size(); ++i) {
+            if (outputs[i]) {
+                std::memset(outputs[i], 0, num_frames * sizeof(Sample));
+            }
+        }
+
+        if (padded_modes_ == 0) {
+            for (std::size_t i = 0; i < no; ++i) {
+                if (outputs[i]) {
+                    std::memset(outputs[i], 0, num_frames * sizeof(Sample));
+                }
+            }
+
+            return;
+        }
+
+        std::span<double> ins{block_inputs_.data(), ni};
+        std::span<double> outs{block_outputs_.data(), no};
+
+        auto run_block = [&](auto&& tick_fn) noexcept {
+            for (std::size_t n = 0; n < num_frames; ++n) {
+                for (std::size_t i = 0; i < ni; ++i) {
+                    ins[i] = static_cast<double>(inputs[i][n]);
+                }
+
+                tick_fn(ins, outs);
+
+                for (std::size_t i = 0; i < no; ++i) {
+                    outputs[i][n] = static_cast<Sample>(outs[i]);
+                }
+            }
+        };
+
+        if (oversample_factor_ == 1) {
+            run_block([this](std::span<const double> i, std::span<double> o) noexcept {
+                tick_internal(i, o);
+            });
+
+            return;
+        }
+
+        run_block([this](std::span<const double> i, std::span<double> o) noexcept {
+            tick_oversampled(i, o);
+        });
     }
 
     std::optional<std::size_t> Network::compute_offsets() {
@@ -921,6 +944,48 @@ namespace pmlib {
             q[m] = qn;
             vq[m] = (qn - qc) * sr;
         }
+    }
+
+    template <typename Spec>
+    std::size_t Network::get_or_add_element(const Spec& spec) {
+        using Resonator = std::conditional_t<
+            std::is_same_v<Spec, Specification1D>,
+            LinearResonator1D,
+            LinearResonator2D
+        >;
+
+        const auto [it, inserted] = spec_map_.try_emplace(&spec, elements_.size());
+
+        if (inserted) {
+            try {
+                elements_.emplace_back(make_element<Resonator>(spec, oversampled_rate_));
+            } catch (...) {
+                spec_map_.erase(it);
+
+                throw;
+            }
+        }
+
+        return it->second;
+    }
+
+    Network::Node Network::resolve(Locatable1D locatable) {
+        return Node1D{
+            .idx = get_or_add_element(locatable.spec),
+            .x = detail::clamp(locatable.x, 0.0, 1.0, 0.5),
+        };
+    }
+
+    Network::Node Network::resolve(Locatable2D locatable) {
+        return Node2D{
+            .idx = get_or_add_element(locatable.spec),
+            .x = detail::clamp(locatable.x, 0.0, 1.0, 0.5),
+            .y = detail::clamp(locatable.y, 0.0, 1.0, 0.5),
+        };
+    }
+
+    Network::Node Network::resolve(Locatable locatable) {
+        return std::visit([this](const auto& l) { return resolve(l); }, locatable);
     }
 
 } // namespace pmlib

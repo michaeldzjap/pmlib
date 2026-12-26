@@ -30,10 +30,12 @@ PMLocatable : PMDimensionable {
 
 PMLocatable1D : PMLocatable {
     *new { |spec, location|
-        ^super.newCopyArgs(spec).init(location);
+        ^super.new.init(spec, location);
     }
 
-    init { |location|
+    init { |spec, location|
+        super.init(spec);
+
         this.location = location;
     }
 
@@ -46,25 +48,28 @@ PMLocatable1D : PMLocatable {
             Error("Location must be a number between 0.0 and 1.0.").throw;
         }
 
-        location = value.x.clip(0.0, 1.0);
+        location = value.clip(0.0, 1.0);
     }
 }
 
 PMLocatable2D : PMLocatable {
     *new { |spec, location|
-        ^super.newCopyArgs(spec).init(location);
+        ^super.new.init(spec, location);
     }
 
-    init { |location|
+    init { |spec, location|
+        super.init(spec);
+
         this.location = location;
     }
 
     location_ { |value|
-        value.isKindOf(Point).not.if {
-            Error("Location must be an instance of Point between 0.0 and 1.0.").throw;
-        }
+        var point = case
+            { value.isKindOf(Point) } { value }
+            { value.isArray and: { value.size == 2 } and: { value.every(_.isNumber) } } { value.asPoint }
+            { Error("Location must be a Point or a 2-element Array of numbers between 0.0 and 1.0.").throw };
 
-        location = value.x.clip(0.0, 1.0)@value.y.clip(0.0, 1.0);
+        location = point.x.clip(0.0, 1.0)@point.y.clip(0.0, 1.0);
     }
 
     dimension {
@@ -163,7 +168,7 @@ PMResonator1D : PMResonator {
     }
 
     asBytecode {
-        ^[1, maxModes, gamma, kappa, sigma0, sigma1, mass];
+        ^[1, this.maxModes, gamma, kappa, sigma0, sigma1, mass];
     }
 }
 
@@ -171,10 +176,12 @@ PMResonator2D : PMResonator {
     var <eps;
 
     *new { |gamma = 100.0, kappa = 0.1, sigma0 = 0.65, sigma1 = 0.005, mass = 0.01, eps = 1.0, maxModes = 150|
-        ^super.newCopyArgs(gamma, kappa, sigma0, sigma1, mass, maxModes).init(eps);
+        ^super.new.init(gamma, kappa, sigma0, sigma1, mass, maxModes, eps);
     }
 
-    init { |eps|
+    init { |gamma, kappa, sigma0, sigma1, mass, maxModes, eps|
+        super.init(gamma, kappa, sigma0, sigma1, mass, maxModes);
+
         this.eps = eps;
     }
 
@@ -342,8 +349,23 @@ PMNetworkDef {
 
 PMNetwork : MultiOutUGen {
     *ar { |def, inputs = #[], oversample = 1, eps0 = 1e-3, mul = 1.0, add = 0.0|
-        var bytecode = def.asBytecode;
-        var inArray = inputs.asArray;
+        var bytecode, inArray;
+
+        def.isKindOf(PMNetworkDef).not.if {
+            Error("PMNetwork: def must be an instance of PMNetworkDef.").throw;
+        };
+
+        bytecode = def.asBytecode;
+
+        bytecode.isEmpty.if {
+            Error("PMNetwork: PMNetworkDef has no resonators or connections.").throw;
+        };
+
+        inArray = inputs.asArray.flat;
+
+        (inArray.size != def.numInputs).if {
+            Error("PMNetwork: expected % audio inputs, got %.".format(def.numInputs, inArray.size)).throw;
+        };
 
         ^this.multiNewList([
             'audio',

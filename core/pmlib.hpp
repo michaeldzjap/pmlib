@@ -618,6 +618,16 @@ namespace pmlib {
          */
         void tick(std::span<const double> inputs, std::span<double> outputs) noexcept;
 
+        /**
+         * @brief Process a block of input frames.
+         *
+         * @param inputs The block of input samples.
+         * @param outputs The block in which to place the output samples.
+         * @param num_frames The number of frames per block.
+         */
+        void process(std::span<const float* const> inputs, std::span<float* const> outputs, std::size_t num_frames) noexcept;
+        void process(std::span<const double* const> inputs, std::span<double* const> outputs, std::size_t num_frames) noexcept;
+
     private:
         struct Node1D {
             std::size_t idx{0};
@@ -725,6 +735,9 @@ namespace pmlib {
         void sav_advance() noexcept;
         void linear_advance() noexcept;
 
+        template <std::floating_point Sample>
+        void process_impl(std::span<const Sample* const> inputs, std::span<Sample* const> outputs, std::size_t num_frames) noexcept;
+
         double eps0_{1e-3};
         SampleRate rate_;
         SampleRate oversampled_rate_;
@@ -754,6 +767,8 @@ namespace pmlib {
         AlignedVector<double> pi_;      // The @f$ M \times N_i @f$ inpit projection matrix @f$ P_i @f$, arranged as a vector of @f$ N_i @f$ stacked columns
         AlignedVector<double> po_;      // The @f$ N_o \times M @f$ output projection matrix @f$ P_o @f$, arranged as a vector of @f$ N_o @f$ stacked columns
 
+        std::pmr::vector<double> block_inputs_;
+        std::pmr::vector<double> block_outputs_;
         std::pmr::vector<double> oversampled_inputs_;
         std::pmr::vector<double> oversampled_outputs_;
         std::optional<Interpolator> interpolator_;
