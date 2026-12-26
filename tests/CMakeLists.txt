@@ -10,6 +10,13 @@ add_executable(pmlib_tests
     test_resonators.cpp
     test_resamplers.cpp
     test_network.cpp
+    test_sc_ugen.cpp
+    ../hosts/supercollider/PMLibUGens.cpp
+)
+
+target_include_directories(pmlib_tests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/mocks"
+    "${CMAKE_SOURCE_DIR}/hosts/supercollider"
 )
 
 target_compile_features(pmlib_tests PRIVATE cxx_std_23)

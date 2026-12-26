@@ -35,6 +35,29 @@ namespace {
         return std::nullopt;
     }
 
+    template <auto Param>
+    [[nodiscard]] auto read_args(const SCUnit& unit, std::size_t& cursor, std::size_t end) noexcept {
+        constexpr std::size_t N = []() consteval {
+            if constexpr (std::same_as<decltype(Param), pmlib_ugens::Opcode>) {
+                return pmlib_ugens::operand_count(Param);
+            } else {
+                return static_cast<std::size_t>(Param);
+            }
+        }();
+
+        if (cursor + N > end) {
+            return std::optional<std::array<double, N>>{std::nullopt};
+        }
+
+        std::array<double, N> values{};
+
+        for (std::size_t i = 0; i < N; ++i) {
+            values[i] = static_cast<double>(unit.in0(static_cast<uint32>(cursor++)));
+        }
+
+        return std::optional<std::array<double, N>>{values};
+    }
+
 } // namespace
 
 namespace pmlib_ugens {
@@ -97,30 +120,8 @@ namespace pmlib_ugens {
 
         std::size_t cursor = kHeaderSize;
 
-        auto read = [&]<auto Param>() noexcept {
-            constexpr std::size_t N = []() consteval {
-                if constexpr (std::same_as<decltype(Param), Opcode>) {
-                    return operand_count(Param);
-                } else {
-                    return static_cast<std::size_t>(Param);
-                }
-            }();
-
-            if (cursor + N > end) {
-                return std::optional<std::array<double, N>>{std::nullopt};
-            }
-
-            std::array<double, N> values{};
-
-            for (std::size_t i = 0; i < N; ++i) {
-                values[i] = static_cast<double>(in0(static_cast<uint32>(cursor++)));
-            }
-
-            return std::optional<std::array<double, N>>{values};
-        };
-
         while (cursor < end) {
-            const auto rawOp = read<1>();
+            const auto rawOp = read_args<1>(*this, cursor, end);
 
             if (! rawOp) return false;
 
@@ -128,7 +129,7 @@ namespace pmlib_ugens {
 
             switch (op) {
                 case Opcode::Specification1D: {
-                    const auto args = read<Opcode::Specification1D>();
+                    const auto args = read_args<Opcode::Specification1D>(*this, cursor, end);
 
                     if (! args) return false;
 
@@ -149,7 +150,7 @@ namespace pmlib_ugens {
                 }
 
                 case Opcode::Specification2D: {
-                    const auto args = read<Opcode::Specification2D>();
+                    const auto args = read_args<Opcode::Specification2D>(*this, cursor, end);
 
                     if (! args) return false;
 
@@ -171,7 +172,7 @@ namespace pmlib_ugens {
                 }
 
                 case Opcode::Connection1D: {
-                    const auto args = read<Opcode::Connection1D>();
+                    const auto args = read_args<Opcode::Connection1D>(*this, cursor, end);
 
                     if (! args) return false;
 
@@ -186,7 +187,7 @@ namespace pmlib_ugens {
                 }
 
                 case Opcode::Connection2D: {
-                    const auto args = read<Opcode::Connection2D>();
+                    const auto args = read_args<Opcode::Connection2D>(*this, cursor, end);
 
                     if (! args) return false;
 
@@ -201,7 +202,7 @@ namespace pmlib_ugens {
                 }
 
                 case Opcode::Connection1D1D: {
-                    const auto args = read<Opcode::Connection1D1D>();
+                    const auto args = read_args<Opcode::Connection1D1D>(*this, cursor, end);
 
                     if (! args) return false;
 
@@ -217,7 +218,7 @@ namespace pmlib_ugens {
                 }
 
                 case Opcode::Connection1D2D: {
-                    const auto args = read<Opcode::Connection1D2D>();
+                    const auto args = read_args<Opcode::Connection1D2D>(*this, cursor, end);
 
                     if (! args) return false;
 
@@ -233,7 +234,7 @@ namespace pmlib_ugens {
                 }
 
                 case Opcode::Connection2D1D: {
-                    const auto args = read<Opcode::Connection2D1D>();
+                    const auto args = read_args<Opcode::Connection2D1D>(*this, cursor, end);
 
                     if (! args) return false;
 
@@ -249,7 +250,7 @@ namespace pmlib_ugens {
                 }
 
                 case Opcode::Connection2D2D: {
-                    const auto args = read<Opcode::Connection2D2D>();
+                    const auto args = read_args<Opcode::Connection2D2D>(*this, cursor, end);
 
                     if (! args) return false;
 
@@ -266,7 +267,7 @@ namespace pmlib_ugens {
 
                 case Opcode::Input1D:
                 case Opcode::Output1D: {
-                    const auto args = read<Opcode::Input1D>();
+                    const auto args = read_args<Opcode::Input1D>(*this, cursor, end);
 
                     if (! args) return false;
 
@@ -286,7 +287,7 @@ namespace pmlib_ugens {
 
                 case Opcode::Input2D:
                 case Opcode::Output2D: {
-                    const auto args = read<Opcode::Input2D>();
+                    const auto args = read_args<Opcode::Input2D>(*this, cursor, end);
 
                     if (! args) return false;
 
