@@ -1,0 +1,29 @@
+include(FetchContent)
+FetchContent_Declare(
+    Catch2
+    GIT_REPOSITORY https://github.com/catchorg/catch2
+    GIT_TAG        v3.7.1
+)
+FetchContent_MakeAvailable(Catch2)
+
+add_executable(pmlib_tests
+    test_resonators.cpp
+    test_resamplers.cpp
+    test_network.cpp
+)
+
+target_compile_features(pmlib_tests PRIVATE cxx_std_23)
+
+target_link_libraries(pmlib_tests PRIVATE
+    pmlib::core
+    Catch2::Catch2WithMain
+)
+
+if(NOT MSVC)
+    target_compile_options(pmlib_tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
+include(CTest)
+include(Catch)
+catch_discover_tests(pmlib_tests)
