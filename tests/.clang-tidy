@@ -1,0 +1,9 @@
+InheritParentConfig: true
+
+Checks: >
+  -bugprone-throwing-static-initialization,
+  -cppcoreguidelines-avoid-do-while,
+  -cppcoreguidelines-pro-type-vararg,
+  -modernize-use-designated-initializers,
+  -readability-function-cognitive-complexity,
+  -readability-identifier-naming

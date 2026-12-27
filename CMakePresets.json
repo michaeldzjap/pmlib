@@ -1,0 +1,106 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 21,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "PMLIB_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "debug",
+      "displayName": "Debug (ASan + UBSan)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "PMLIB_NATIVE_ARCH": "OFF",
+        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer"
+      }
+    },
+    {
+      "name": "release",
+      "displayName": "Release (Optimized SIMD)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "PMLIB_NATIVE_ARCH": "ON"
+      }
+    },
+    {
+      "name": "lint",
+      "displayName": "Lint (clang-tidy)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "PMLIB_NATIVE_ARCH": "OFF",
+        "PMLIB_ENABLE_CLANG_TIDY": "ON"
+      }
+    },
+    {
+      "name": "supercollider",
+      "displayName": "SuperCollider UGen (Release)",
+      "inherits": "release",
+      "cacheVariables": {
+        "PMLIB_BUILD_TESTS": "OFF",
+        "PMLIB_BUILD_SUPERCOLLIDER": "ON",
+        "SC_PATH": "$env{SC_PATH}",
+        "CMAKE_INSTALL_PREFIX": "$env{HOME}/Library/Application Support/SuperCollider/Extensions"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "debug",
+      "configurePreset": "debug"
+    },
+    {
+      "name": "release",
+      "configurePreset": "release"
+    },
+    {
+      "name": "supercollider",
+      "configurePreset": "supercollider"
+    },
+    {
+      "name": "lint",
+      "configurePreset": "lint"
+    },
+    {
+      "name": "format",
+      "displayName": "Format (clang-format)",
+      "configurePreset": "lint",
+      "targets": ["format"]
+    },
+    {
+      "name": "format-check",
+      "displayName": "Format Check (clang-format)",
+      "configurePreset": "lint",
+      "targets": ["format-check"]
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "debug",
+      "configurePreset": "debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "release",
+      "configurePreset": "release",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

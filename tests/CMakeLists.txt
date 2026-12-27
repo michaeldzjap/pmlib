@@ -14,6 +14,10 @@ add_executable(pmlib_tests
     ../hosts/supercollider/PMLibUGens.cpp
 )
 
+if(PMLIB_CLANG_TIDY_CMD)
+    set_target_properties(pmlib_tests PROPERTIES CXX_CLANG_TIDY "${PMLIB_CLANG_TIDY_CMD}")
+endif()
+
 target_include_directories(pmlib_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/mocks"
     "${CMAKE_SOURCE_DIR}/hosts/supercollider"
@@ -33,7 +37,7 @@ set_target_properties(pmlib_tests PROPERTIES
 if(MSVC)
     target_compile_options(pmlib_tests PRIVATE /W4 /EHsc)
 else()
-    target_compile_options(pmlib_tests PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(pmlib_tests PRIVATE -Wall -Wextra -Wpedantic -Wno-c2y-extensions)
 endif()
 
 list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)

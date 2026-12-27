@@ -80,7 +80,7 @@ TEST_CASE("Network lossless nonlinear SAV simulation stays bounded and finite", 
 TEST_CASE("Network process() matches tick() for both double and float blocks", "[network][process]") {
     pmlib::Specification1D spec{.gamma = 300.0, .kappa = 0.1, .max_modes = 16};
 
-    auto makeNetwork = [&]() {
+    auto makeNetwork = [&] {
         pmlib::Network network(1e-3, 44100.0, 2);
 
         network.add_connection(spec.at(0.5), pmlib::Spring{5000.0, 1.5, 0.0})
@@ -109,13 +109,13 @@ TEST_CASE("Network process() matches tick() for both double and float blocks", "
     std::vector<double> outDouble(kFrames, 0.0);
     std::vector<float> outFloat(kFrames, 0.0f);
 
-    const double* inDPtrs[] = {inDouble.data()};
-    double* outDPtrs[] = {outDouble.data()};
+    const std::array<const double*, 1> inDPtrs{inDouble.data()};
+    std::array<double*, 1> outDPtrs{outDouble.data()};
 
     networkDouble.process(inDPtrs, outDPtrs, kFrames);
 
-    const float* inFPtrs[] = {inFloat.data()};
-    float* outFPtrs[] = {outFloat.data()};
+    const std::array<const float*, 1> inFPtrs{inFloat.data()};
+    std::array<float*, 1> outFPtrs{outFloat.data()};
 
     networkFloat.process(inFPtrs, outFPtrs, kFrames);
 
@@ -141,15 +141,15 @@ TEST_CASE("Network reset() and update_connection() alter and restore state deter
 
     REQUIRE(network.finalize() == pmlib::Status::Ok);
 
-    auto runImpulse = [&]() {
+    auto runImpulse = [&] {
         std::vector<double> trace(128, 0.0);
         std::array<double, 1> in{1.0};
         std::array<double, 1> out{0.0};
 
-        for (std::size_t i = 0; i < trace.size(); ++i) {
+        for (double& sample : trace) {
             network.tick(in, out);
             in[0] = 0.0;
-            trace[i] = out[0];
+            sample = out[0];
         }
 
         return trace;
@@ -186,13 +186,18 @@ TEST_CASE("Network performs zero allocations during audio processing", "[network
         bool allowAllocations{true};
 
         void* do_allocate(std::size_t bytes, std::size_t align) override {
-            if (!allowAllocations) throw std::bad_alloc();
+            if (! allowAllocations) {
+                throw std::bad_alloc();
+            }
+
             return std::pmr::new_delete_resource()->allocate(bytes, align);
         }
+
         void do_deallocate(void* p, std::size_t bytes, std::size_t align) noexcept override {
             std::pmr::new_delete_resource()->deallocate(p, bytes, align);
         }
-        bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
+
+        [[nodiscard]] bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
             return this == &other;
         }
     };
@@ -218,8 +223,8 @@ TEST_CASE("Network performs zero allocations during audio processing", "[network
 
     inBuf[0] = 1.0f;
 
-    const float* inPtrs[] = {inBuf.data()};
-    float* outPtrs[] = {outBuf.data()};
+    const std::array<const float*, 1> inPtrs{inBuf.data()};
+    std::array<float*, 1> outPtrs{outBuf.data()};
 
     REQUIRE_NOTHROW(network.process(inPtrs, outPtrs, kFrames));
     REQUIRE_NOTHROW(network.reset());

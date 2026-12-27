@@ -11,7 +11,7 @@ trim_trailing_whitespace = true
 [*.md]
 trim_trailing_whitespace = false
 
-[*.{yml,yaml}]
+[*.{yml,yaml,clang-tidy}]
 indent_size = 2
 
 [{compose,docker-compose}.{yml,yaml}]

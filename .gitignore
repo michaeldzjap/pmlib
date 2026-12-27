@@ -2,7 +2,7 @@
 __pycache__/
 *.py[oc]
 build/
-build-lint/
+CMakeUserPresets.json
 dist/
 wheels/
 *.egg-info

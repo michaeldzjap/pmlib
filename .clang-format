@@ -1,0 +1,31 @@
+BasedOnStyle: LLVM
+Language: Cpp
+Standard: c++23
+
+# Indentation & Line Length
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 120
+NamespaceIndentation: Inner
+AccessModifierOffset: -4
+
+# Pointers & References (matches double* __restrict ptr, const auto& x)
+PointerAlignment: Left
+ReferenceAlignment: Left
+QualifierAlignment: Left
+
+# Braces & Control Flow
+BreakBeforeBraces: Attach
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: false
+SpaceAfterLogicalNot: true
+
+# Templates & Lambdas
+SpaceBeforeCpp11BracedList: false
+LambdaBodyIndentation: Signature
+IndentRequiresClause: true
+
+# Includes (keeps main header first, then standard library, without reordering)
+SortIncludes: Never

@@ -39,14 +39,16 @@ TEST_CASE("Specification, Spring, and SampleRate sanitization", "[core][sanitiza
     }
 
     SECTION("Non-finite and out-of-range values clamp safely") {
-        const auto spec = pmlib::Specification{
-            .gamma = kNaN,
-            .kappa = -50.0,
-            .sigma0 = kInf,
-            .sigma1 = -1.0,
-            .mass = 0.0,
-            .max_modes = 0,
-        }.sanitized();
+        const auto spec =
+            pmlib::Specification{
+                .gamma = kNaN,
+                .kappa = -50.0,
+                .sigma0 = kInf,
+                .sigma1 = -1.0,
+                .mass = 0.0,
+                .max_modes = 0,
+            }
+                .sanitized();
 
         REQUIRE_THAT(spec.gamma, WithinAbs(200.0, 1e-12));
         REQUIRE_THAT(spec.kappa, WithinAbs(0.0, 1e-12));
@@ -87,9 +89,10 @@ TEST_CASE("LinearResonator1D analytical frequencies and boundary conditions", "[
     const auto omegas = resonator.omega();
 
     for (std::size_t idx = 0; idx < omegas.size(); ++idx) {
-        const double m = static_cast<double>(idx + 1);
+        const auto m = static_cast<double>(idx + 1);
         const double beta2 = (m * std::numbers::pi) * (m * std::numbers::pi);
-        const double expectedOmega = std::sqrt(spec.gamma * spec.gamma * beta2 + spec.kappa * spec.kappa * beta2 * beta2);
+        const double expectedOmega =
+            std::sqrt(spec.gamma * spec.gamma * beta2 + spec.kappa * spec.kappa * beta2 * beta2);
 
         REQUIRE_THAT(omegas[idx], WithinRel(expectedOmega, 1e-12));
     }
@@ -117,7 +120,7 @@ TEST_CASE("LinearResonator2D mode ordering and boundary conditions", "[resonator
         .sigma0 = 1.5,
         .sigma1 = 1e-4,
         .mass = 0.1,
-        .eps = 1.618,
+        .eps = std::numbers::phi,
         .max_modes = 64,
     };
 
@@ -137,9 +140,13 @@ TEST_CASE("LinearResonator2D mode ordering and boundary conditions", "[resonator
 
     resonator.evaluate_chi(0.0, 0.37, chi);
 
-    for (double v : chi) REQUIRE_THAT(v, WithinAbs(0.0, 1e-14));
+    for (double v : chi) {
+        REQUIRE_THAT(v, WithinAbs(0.0, 1e-14));
+    }
 
     resonator.evaluate_chi(0.42, 1.0, chi);
 
-    for (double v : chi) REQUIRE_THAT(v, WithinAbs(0.0, 1e-13));
+    for (double v : chi) {
+        REQUIRE_THAT(v, WithinAbs(0.0, 1e-13));
+    }
 }

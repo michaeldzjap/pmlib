@@ -68,17 +68,13 @@ public:
     [[nodiscard]] float* out(uint32 idx) const noexcept { return mOutBuf[idx]; }
     [[nodiscard]] float in0(uint32 idx) const noexcept { return mInBuf[idx][0]; }
 
-    template <typename UnitType, void (UnitType::*CalcMethod)(int)>
-    void set_calc_function() noexcept {
-        mCalcFunc = [](Unit* unit, int inNumSamples) {
-            (static_cast<UnitType*>(unit)->*CalcMethod)(inNumSamples);
-        };
+    template <typename UnitType, void (UnitType::*CalcMethod)(int)> void set_calc_function() noexcept {
+        mCalcFunc = [](Unit* unit, int inNumSamples) { (static_cast<UnitType*>(unit)->*CalcMethod)(inNumSamples); };
 
         (static_cast<UnitType*>(this)->*CalcMethod)(1);
     }
 };
 
-template <typename UnitType>
-void registerUnit(InterfaceTable*, const char*) noexcept {}
+template <typename UnitType> void registerUnit(InterfaceTable*, const char*) noexcept {}
 
 #define PluginLoad(name) extern "C" void name##_Load(InterfaceTable* inTable)

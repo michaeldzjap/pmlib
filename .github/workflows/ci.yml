@@ -12,28 +12,32 @@ permissions:
   contents: read
 
 jobs:
-  # lint:
-  #   name: Lint (clang-tidy)
-  #   runs-on: ubuntu-24.04
-  #   steps:
-  #     - name: Checkout repository
-  #       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-  #       with:
-  #         persist-credentials: false
+  lint:
+    name: Lint (clang-tidy)
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-  #     - name: Install clang-tidy
-  #       run: sudo apt-get update && sudo apt-get install -y clang-tidy
+      - name: Install clang-tidy & Ninja
+        run: sudo apt-get update && sudo apt-get install -y clang-tidy ninja-build
 
-  #     - name: Configure CMake (compile_commands.json)
-  #       run: >
-  #         cmake -B build
-  #         -DCMAKE_BUILD_TYPE=Debug
-  #         -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-  #         -DPMLIB_BUILD_TESTS=OFF
-  #         -DPMLIB_NATIVE_ARCH=OFF
+      - name: Cache FetchContent dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/lint/_deps
+          key: ${{ runner.os }}-lint-catch2-v3.7.1
 
-  #     - name: Run clang-tidy
-  #       run: clang-tidy -p build core/pmlib.cpp
+      - name: Configure CMake (lint preset)
+        run: cmake --preset lint
+
+      - name: Check Format
+        run: cmake --build --preset format-check
+
+      - name: Build & Lint
+        run: cmake --build --preset lint --parallel
 
   test:
     name: ${{ matrix.name }}
@@ -43,11 +47,11 @@ jobs:
       matrix:
         include:
           - name: Linux (GCC + ASan/UBSan)
-            os: ubuntu-24.04
+            os: ubuntu-26.04
             build_type: Debug
             cxx_flags: "-fsanitize=address,undefined -fno-omit-frame-pointer"
           - name: Linux (GCC Release)
-            os: ubuntu-24.04
+            os: ubuntu-26.04
             build_type: Release
             cxx_flags: ""
           - name: macOS (AppleClang + ASan/UBSan)
@@ -59,7 +63,7 @@ jobs:
             build_type: Release
             cxx_flags: ""
           - name: Windows (MSVC Release)
-            os: windows-2022
+            os: windows-latest
             build_type: Release
             cxx_flags: ""
 
