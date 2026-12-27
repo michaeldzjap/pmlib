@@ -58,7 +58,9 @@ struct Unit {
 
 class SCUnit : public Unit {
 public:
-    SCUnit() noexcept {} // Do NOT zero Unit fields; scsynth populates them before placement-new
+    static inline Unit sMockInit{};
+
+    SCUnit() noexcept : Unit(sMockInit) {}
 
     [[nodiscard]] uint32 numInputs() const noexcept { return mNumInputs; }
     [[nodiscard]] uint32 numOutputs() const noexcept { return mNumOutputs; }

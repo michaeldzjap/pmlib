@@ -2,7 +2,8 @@ include(FetchContent)
 FetchContent_Declare(
     Catch2
     GIT_REPOSITORY https://github.com/catchorg/catch2
-    GIT_TAG        v3.7.1
+    GIT_TAG        v3.16.1
+    GIT_SHALLOW    TRUE
 )
 FetchContent_MakeAvailable(Catch2)
 
@@ -37,7 +38,10 @@ set_target_properties(pmlib_tests PROPERTIES
 if(MSVC)
     target_compile_options(pmlib_tests PRIVATE /W4 /EHsc)
 else()
-    target_compile_options(pmlib_tests PRIVATE -Wall -Wextra -Wpedantic -Wno-c2y-extensions)
+    target_compile_options(pmlib_tests PRIVATE -Wall -Wextra -Wpedantic)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        target_compile_options(pmlib_tests PRIVATE -Wno-c2y-extensions)
+    endif()
 endif()
 
 list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)

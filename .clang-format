@@ -1,6 +1,6 @@
 BasedOnStyle: LLVM
 Language: Cpp
-Standard: c++23
+Standard: Latest
 
 # Indentation & Line Length
 IndentWidth: 4

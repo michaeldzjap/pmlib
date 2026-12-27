@@ -28,7 +28,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/lint/_deps
-          key: ${{ runner.os }}-lint-catch2-v3.7.1
+          key: ${{ runner.os }}-lint-catch2-v3.16.1
 
       - name: Configure CMake (lint preset)
         run: cmake --preset lint
@@ -77,7 +77,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/_deps
-          key: ${{ runner.os }}-${{ matrix.build_type }}-catch2-v3.7.1
+          key: ${{ matrix.os }}-${{ matrix.build_type }}-catch2-v3.16.1
 
       - name: Configure CMake
         run: >

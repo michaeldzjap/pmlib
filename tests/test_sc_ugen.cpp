@@ -62,6 +62,15 @@ struct UGenHarness {
         base->mNumInputs = static_cast<uint32>(totalInputs);
         base->mNumOutputs = static_cast<uint32>(numAudioOutputs);
 
+        SCUnit::sMockInit = Unit{
+            .mWorld = &world,
+            .mCalcFunc = nullptr,
+            .mInBuf = inPtrs.data(),
+            .mOutBuf = outPtrs.data(),
+            .mNumInputs = static_cast<uint32>(totalInputs),
+            .mNumOutputs = static_cast<uint32>(numAudioOutputs),
+        };
+
         unit = std::construct_at(reinterpret_cast<pmlib_ugens::Network*>(unitStorage.data()));
     }
 
