@@ -3,6 +3,7 @@
 
 #include "PMLibUGens.hpp"
 
+#include <array>
 #include <cmath>
 #include <vector>
 
@@ -52,15 +53,6 @@ struct UGenHarness {
         for (std::size_t i = 0; i < numAudioOutputs; ++i) {
             outPtrs[i] = outputStorage[i].data();
         }
-
-        // Initialize Unit base fields on raw storage before running Network(), matching scsynth's Ctor behavior
-        auto* base = reinterpret_cast<Unit*>(unitStorage.data());
-
-        base->mWorld = &world;
-        base->mInBuf = inPtrs.data();
-        base->mOutBuf = outPtrs.data();
-        base->mNumInputs = static_cast<uint32>(totalInputs);
-        base->mNumOutputs = static_cast<uint32>(numAudioOutputs);
 
         SCUnit::sMockInit = Unit{
             .mWorld = &world,
