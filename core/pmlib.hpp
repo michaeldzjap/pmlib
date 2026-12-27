@@ -4,6 +4,7 @@
 #include <bit>
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <memory_resource>
@@ -21,11 +22,11 @@ namespace pmlib {
     namespace detail {
 
         [[nodiscard]] constexpr double clamp(double v, double lo, double hi, double fallback) noexcept {
-            if (! (v >= -1e18 && v <= 1e18)) {
-                return fallback;
+            if (v >= -1e18 && v <= 1e18) {
+                return std::clamp(v, lo, hi);
             }
 
-            return std::clamp(v, lo, hi);
+            return fallback;
         }
 
     }
@@ -68,10 +69,10 @@ namespace pmlib {
         };
 
         AlignedPmrAllocator() noexcept : mr_(std::pmr::get_default_resource()) {}
-        AlignedPmrAllocator(std::pmr::memory_resource* mr) noexcept : mr_(mr ? mr : std::pmr::get_default_resource()) {}
+        explicit AlignedPmrAllocator(std::pmr::memory_resource* mr) noexcept : mr_((mr != nullptr) ? mr : std::pmr::get_default_resource()) {}
 
         template <typename U>
-        AlignedPmrAllocator(const AlignedPmrAllocator<U, Alignment>& other) noexcept : mr_(other.resource()) {}
+        explicit AlignedPmrAllocator(const AlignedPmrAllocator<U, Alignment>& other) noexcept : mr_(other.resource()) {}
 
         [[nodiscard]] constexpr std::size_t max_size() const noexcept {
             return std::numeric_limits<std::size_t>::max() / sizeof(T);
@@ -116,21 +117,20 @@ namespace pmlib {
         std::size_t align{alignof(T)};
 
         PmrDeleter() = default;
-        PmrDeleter(std::pmr::memory_resource* r, std::size_t s = sizeof(T), std::size_t a = alignof(T)) noexcept
-            : mr(r ? r : std::pmr::get_default_resource()), size(s), align(a) {}
-
-        template <typename U> requires std::convertible_to<U*, T*>
-        PmrDeleter(const PmrDeleter<U>& other) noexcept : mr(other.mr), size(other.size), align(other.align) {}
+        explicit PmrDeleter(std::pmr::memory_resource* r, std::size_t s = sizeof(T), std::size_t a = alignof(T)) noexcept
+            : mr((r != nullptr) ? r : std::pmr::get_default_resource()), size(s), align(a) {}
 
         void operator()(T* p) const noexcept {
-            if (! p) return;
+            if (p == nullptr) {
+                return;
+            }
 
             p->~T();
             mr->deallocate(p, size, align);
         }
     };
 
-    enum class Status {
+    enum class Status : std::uint8_t {
         Ok,
         InvalidSpecification,
         NoValidModes,
@@ -140,19 +140,19 @@ namespace pmlib {
     struct Specification2D;
 
     struct Locatable1D {
-        const Specification1D& spec;
+        const Specification1D* spec;
         double x{0.0};
 
-        Locatable1D(const Specification1D& s, double xp = 0.0) noexcept : spec(s), x(xp) {}
+        explicit Locatable1D(const Specification1D& s, double xp = 0.0) noexcept : spec(&s), x(xp) {}
         Locatable1D(const Specification1D&&, double = 0.0) = delete;
     };
 
     struct Locatable2D {
-        const Specification2D& spec;
+        const Specification2D* spec;
         double x{0.0};
         double y{0.0};
 
-        Locatable2D(const Specification2D& s, double xp = 0.0, double yp = 0.0) noexcept : spec(s), x(xp), y(yp) {}
+        explicit Locatable2D(const Specification2D& s, double xp = 0.0, double yp = 0.0) noexcept : spec(&s), x(xp), y(yp) {}
         Locatable2D(const Specification2D&&, double = 0.0, double = 0.0) = delete;
     };
 
@@ -226,7 +226,7 @@ namespace pmlib {
         double mass{0.0023};
         std::size_t max_modes{150};
 
-        [[nodiscard]] constexpr operator Specification() const noexcept {
+        [[nodiscard]] explicit constexpr operator Specification() const noexcept {
             return Specification{
                 .gamma = gamma,
                 .kappa = kappa,
@@ -253,7 +253,7 @@ namespace pmlib {
             return Locatable1D{*this, x};
         }
 
-        Locatable1D at(double) const&& = delete;
+        [[nodiscard]] Locatable1D at(double) const&& = delete;
     };
 
     /**
@@ -268,7 +268,7 @@ namespace pmlib {
         double eps{1.45};
         std::size_t max_modes{150};
 
-        [[nodiscard]] constexpr operator Specification() const noexcept {
+        [[nodiscard]] explicit constexpr operator Specification() const noexcept {
             return Specification{
                 .gamma = gamma,
                 .kappa = kappa,
@@ -296,7 +296,7 @@ namespace pmlib {
             return Locatable2D{*this, x, y};
         }
 
-        Locatable2D at(double, double) const&& = delete;
+        [[nodiscard]] Locatable2D at(double, double) const&& = delete;
     };
 
     /**
@@ -463,8 +463,13 @@ namespace pmlib {
         static constexpr double kFreqMax = 22050.0;
 
         ModalResonator(int dimension, const Specification& spec, SampleRate rate, std::pmr::memory_resource* mr = std::pmr::get_default_resource());
+        ModalResonator(const ModalResonator&) = delete;
+        ModalResonator(ModalResonator&&) = delete;
 
         virtual ~ModalResonator() = default;
+
+        ModalResonator& operator=(const ModalResonator&) = delete;
+        ModalResonator& operator=(ModalResonator&&) = delete;
 
         [[nodiscard]] int dimension() const noexcept { return dimension_; }
         [[nodiscard]] std::size_t num_modes() const noexcept { return omega_.size(); }
@@ -553,7 +558,7 @@ namespace pmlib {
          * @param y The spatially scaled @f$ y @f$ coordinate in @f$ [0, 1]^2 @f$.
          * @param chi The view of the data structure in which the result will be placed.
          */
-        void evaluate_chi(double x, double y, std::span<double> out) const noexcept;
+        void evaluate_chi(double x, double y, std::span<double> chi) const noexcept;
 
     private:
         void compute_modes();
@@ -582,7 +587,7 @@ namespace pmlib {
          * @param oversample_factor The oversample factor.
          * @param mr The memory resource pointer.
          */
-        Network(double eps0 = 1e-3, double sample_rate = 44100.0, int oversample_factor = 1, std::pmr::memory_resource* mr = std::pmr::get_default_resource());
+        explicit Network(double eps0 = 1e-3, double sample_rate = 44100.0, int oversample_factor = 1, std::pmr::memory_resource* mr = std::pmr::get_default_resource());
 
         /**
          * @brief Get the number of network connections.
@@ -698,7 +703,7 @@ namespace pmlib {
 
         struct Connection {
             Node a;
-            std::optional<Node> b{};
+            std::optional<Node> b;
             Spring spring{};
         };
 
@@ -707,30 +712,30 @@ namespace pmlib {
             double gain{1.0};
         };
 
-        enum StateSlice : std::size_t {
-            kC1 = 0,
-            kC2,
-            kMp1,
-            kMp2,
-            kQ,
-            kQm1,
-            kVq,
-            kV,
-            kA,
-            kD,
-            kFe,
-            kNumStateSlices
+        enum class StateSlice : std::uint8_t {
+            C1 = 0,
+            C2,
+            Mp1,
+            Mp2,
+            Q,
+            Qm1,
+            Vq,
+            V,
+            A,
+            D,
+            Fe,
+            NumStateSlices
         };
 
         [[nodiscard]] double* state_ptr(StateSlice slice) noexcept {
             return std::assume_aligned<kSimdAlignment>(
-                state_.data() + static_cast<std::size_t>(slice) * padded_modes_
+                state_.data() + std::to_underlying(slice) * padded_modes_
             );
         }
 
         [[nodiscard]] const double* state_ptr(StateSlice slice) const noexcept {
             return std::assume_aligned<kSimdAlignment>(
-                state_.data() + static_cast<std::size_t>(slice) * padded_modes_
+                state_.data() + std::to_underlying(slice) * padded_modes_
             );
         }
 
@@ -759,13 +764,13 @@ namespace pmlib {
         }
 
         template <typename T, typename ...Args>
-        std::unique_ptr<T, PmrDeleter<T>> make_element(Args&&... args) {
+        std::unique_ptr<ModalResonator, PmrDeleter<ModalResonator>> make_element(Args&&... args) {
             auto* raw = static_cast<T*>(mr_->allocate(sizeof(T), alignof(T)));
 
             try {
                 return {
                     std::construct_at(raw, std::forward<Args>(args)..., mr_),
-                    PmrDeleter<T>{mr_, sizeof(T), alignof(T)}
+                    PmrDeleter<ModalResonator>{mr_, sizeof(T), alignof(T)}
                 };
             } catch (...) {
                 mr_->deallocate(raw, sizeof(T), alignof(T));

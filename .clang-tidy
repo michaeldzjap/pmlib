@@ -5,16 +5,20 @@ Checks: >
   clang-analyzer-*,
   cppcoreguidelines-*,
   -cppcoreguidelines-pro-bounds-pointer-arithmetic,
+  -cppcoreguidelines-pro-bounds-avoid-unchecked-container-access,
   -cppcoreguidelines-pro-type-reinterpret-cast,
   -cppcoreguidelines-pro-type-static-cast-downcast,
   -cppcoreguidelines-avoid-magic-numbers,
   -cppcoreguidelines-owning-memory,
+  -cppcoreguidelines-non-private-member-variables-in-classes,
   modernize-*,
   -modernize-use-trailing-return-type,
   performance-*,
   readability-*,
   -readability-magic-numbers,
-  -readability-identifier-length
+  -readability-identifier-length,
+  -readability-math-missing-parentheses,
+  -readability-trailing-comma
 
 WarningsAsErrors: '*'
 HeaderFilterRegex: '^(core|hosts)/.*\.hpp$'
@@ -22,7 +26,17 @@ HeaderFilterRegex: '^(core|hosts)/.*\.hpp$'
 CheckOptions:
   - key: readability-identifier-naming.PrivateMemberSuffix
     value: '_'
-  - key: readability-identifier-naming.ConstantPrefix
+  - key: readability-identifier-naming.ProtectedMemberSuffix
+    value: '_'
+  - key: readability-identifier-naming.GlobalConstantPrefix
     value: 'k'
-  - key: readability-identifier-naming.ConstantCase
+  - key: readability-identifier-naming.GlobalConstantCase
+    value: 'CamelCase'
+  - key: readability-identifier-naming.ClassConstantPrefix
+    value: 'k'
+  - key: readability-identifier-naming.ClassConstantCase
+    value: 'CamelCase'
+  - key: readability-identifier-naming.LocalConstantCase
+    value: 'lower_case'
+  - key: readability-identifier-naming.EnumConstantCase
     value: 'CamelCase'

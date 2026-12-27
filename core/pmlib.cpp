@@ -76,13 +76,15 @@ namespace pmlib {
         };
 
         template <typename Weights, typename ColFn>
-        void project_columns(std::size_t n, std::size_t num_columns, const Weights& weights, ColFn&& get_column, double* __restrict dst) noexcept {
+        void project_columns(std::size_t n, std::size_t num_columns, const Weights& weights, ColFn get_column, double* __restrict dst) noexcept {
             bool initialized = false;
 
             for (std::size_t i = 0; i < num_columns; ++i) {
                 const double w = weights[i];
 
-                if (w == 0.0) continue;
+                if (w == 0.0) {
+                    continue;
+                }
 
                 if (! initialized) {
                     simd::scale(n, w, get_column(i), dst);
@@ -112,38 +114,40 @@ namespace pmlib {
                 term *= r * r;
                 sum += term;
 
-                if (term < 1e-16 * sum) break;
+                if (term < 1e-16 * sum) {
+                    break;
+                }
             }
 
             return sum;
         }
 
-        void design_polyphase_taps(int factor, int num_taps, double beta, double gain, std::span<double> taps, std::pmr::memory_resource* mr) {
-            const int total = factor * num_taps;
-            const double m = static_cast<double>(total - 1);
+        void design_polyphase_taps(std::size_t factor, std::size_t num_taps, double beta, double gain, std::span<double> taps, std::pmr::memory_resource* mr) {
+            const std::size_t total = factor * num_taps;
+            const auto m = static_cast<double>(total - 1);
             const double fc = 0.45 / static_cast<double>(factor);
             const double den = bessel_i0(beta);
 
-            std::pmr::vector<double> prototype(static_cast<std::size_t>(total), 0.0, mr);
+            std::pmr::vector<double> prototype(total, 0.0, mr);
 
             double sum = 0.0;
 
-            for (int n = 0; n < total; ++n) {
+            for (std::size_t n = 0; n < total; ++n) {
                 const double x = static_cast<double>(n) - 0.5 * m;
                 const double sinc = (std::abs(x) < 1e-12) ? (2.0 * fc) : (std::sin(k2Pi * fc * x) / (kPi * x));
                 const double r = (2.0 * static_cast<double>(n) / m) - 1.0;
                 const double window = bessel_i0(beta * std::sqrt(std::max(0.0, 1.0 - r * r))) / den;
 
-                prototype[static_cast<std::size_t>(n)] = sinc * window;
+                prototype[n] = sinc * window;
 
-                sum += prototype[static_cast<std::size_t>(n)];
+                sum += prototype[n];
             }
 
             const double sc = gain / sum;
 
-            for (int i = 0; i < factor; ++i) {
-                for (int j = 0; j < num_taps; ++j) {
-                    taps[static_cast<std::size_t>(i * num_taps + j)] = sc * prototype[static_cast<std::size_t>(j * factor + i)];
+            for (std::size_t i = 0; i < factor; ++i) {
+                for (std::size_t j = 0; j < num_taps; ++j) {
+                    taps[i * num_taps + j] = sc * prototype[j * factor + i];
                 }
             }
         }
@@ -159,9 +163,9 @@ namespace pmlib {
     ) : factor_(std::clamp(factor, 2, 32)),
         num_channels_(num_channels),
         num_taps_(std::max(1, num_taps)),
-        taps_(static_cast<std::size_t>(factor_ * num_taps_), 0.0, mr),
-        history_(num_channels_ * static_cast<std::size_t>(num_taps_), 0.0, mr) {
-        design_polyphase_taps(factor_, num_taps_, beta, 1.0, taps_, mr);
+        taps_(static_cast<std::size_t>(factor_ * num_taps_), 0.0, AlignedPmrAllocator<double>{mr}),
+        history_(num_channels_ * static_cast<std::size_t>(num_taps_), 0.0, AlignedPmrAllocator<double>{mr}) {
+        design_polyphase_taps(static_cast<std::size_t>(factor_), static_cast<std::size_t>(num_taps_), beta, 1.0, taps_, mr);
     }
 
     void Decimator::reset() noexcept {
@@ -171,9 +175,11 @@ namespace pmlib {
     }
 
     void Decimator::push(int phase, std::span<const double> inputs) noexcept {
-        if (num_channels_ == 0) return;
+        if (num_channels_ == 0) {
+            return;
+        }
 
-        const std::size_t nt = static_cast<std::size_t>(num_taps_);
+        const auto nt = static_cast<std::size_t>(num_taps_);
 
         if (phase == 0) {
             write_pos_ = (write_pos_ + nt - 1) % nt;
@@ -202,10 +208,12 @@ namespace pmlib {
     }
 
     void Decimator::pull(std::span<double> outputs) const noexcept {
-        if (num_channels_ == 0) return;
+        if (num_channels_ == 0) {
+            return;
+        }
 
         const std::size_t no = std::min(num_channels_, outputs.size());
-        const std::size_t nt = static_cast<std::size_t>(num_taps_);
+        const auto nt = static_cast<std::size_t>(num_taps_);
         const std::size_t read_pos = (write_pos_ == 0) ? (nt - 1) : (write_pos_ - 1);
 
         for (std::size_t i = 0; i < no; ++i) {
@@ -222,9 +230,9 @@ namespace pmlib {
     ) : factor_(std::clamp(factor, 2, 32)),
         num_channels_(num_channels),
         num_taps_(std::max(1, num_taps)),
-        taps_(static_cast<std::size_t>(factor_ * num_taps_), 0.0, mr),
-        history_(num_channels_ * static_cast<std::size_t>(num_taps_), 0.0, mr) {
-        design_polyphase_taps(factor_, num_taps_, beta, static_cast<double>(factor_), taps_, mr);
+        taps_(static_cast<std::size_t>(factor_ * num_taps_), 0.0, AlignedPmrAllocator<double>{mr}),
+        history_(num_channels_ * static_cast<std::size_t>(num_taps_), 0.0, AlignedPmrAllocator<double>{mr}) {
+        design_polyphase_taps(static_cast<std::size_t>(factor_), static_cast<std::size_t>(num_taps_), beta, static_cast<double>(factor_), taps_, mr);
     }
 
     void Interpolator::reset() noexcept {
@@ -234,9 +242,11 @@ namespace pmlib {
     }
 
     void Interpolator::push(std::span<const double> inputs) noexcept {
-        if (num_channels_ == 0) return;
+        if (num_channels_ == 0) {
+            return;
+        }
 
-        const std::size_t nt = static_cast<std::size_t>(num_taps_);
+        const auto nt = static_cast<std::size_t>(num_taps_);
         const std::size_t nc = std::min(num_channels_, inputs.size());
 
         write_pos_ = (write_pos_ + nt - 1) % nt;
@@ -251,10 +261,12 @@ namespace pmlib {
     }
 
     void Interpolator::pull(int phase, std::span<double> outputs) const noexcept {
-        if (num_channels_ == 0) return;
+        if (num_channels_ == 0) {
+            return;
+        }
 
         const std::size_t no = std::min(num_channels_, outputs.size());
-        const std::size_t nt = static_cast<std::size_t>(num_taps_);
+        const auto nt = static_cast<std::size_t>(num_taps_);
         const double* taps = &taps_[static_cast<std::size_t>(phase) * nt];
         const std::size_t k = nt - write_pos_;
 
@@ -305,7 +317,7 @@ namespace pmlib {
 
     LinearResonator1D::LinearResonator1D(
         const Specification1D& spec, SampleRate rate, std::pmr::memory_resource* mr
-    ) : ModalResonator(kDimension, spec, rate, mr),
+    ) : ModalResonator(kDimension, static_cast<Specification>(spec), rate, mr),
         mu_(mr) {
         compute_modes();
     }
@@ -320,7 +332,7 @@ namespace pmlib {
         const double omega_max = compute_omega_max();
 
         for (std::size_t i = 1; i <= spec_.max_modes; ++i) {
-            const double m = static_cast<double>(i);
+            const auto m = static_cast<double>(i);
             const double mpi = m * kPi;
             const double beta2 = mpi * mpi;
             const double omega = compute_omega(beta2);
@@ -354,7 +366,7 @@ namespace pmlib {
 
     LinearResonator2D::LinearResonator2D(
         const Specification2D& spec, SampleRate rate, std::pmr::memory_resource* mr
-    ) : ModalResonator(kDimension, spec, rate, mr),
+    ) : ModalResonator(kDimension, static_cast<Specification>(spec), rate, mr),
         eps_(detail::clamp(spec.eps, 1e-4, 1e4, 1.0)),
         mu1_(mr),
         mu2_(mr) {
@@ -377,24 +389,30 @@ namespace pmlib {
 
         std::pmr::vector<Mode> modes(mr);
 
-        modes.reserve(static_cast<std::size_t>(m1_max * m2_max));
+        modes.reserve(static_cast<std::size_t>(m1_max) * static_cast<std::size_t>(m2_max));
 
-        const double kPi2 = kPi * kPi;
+        const double pi2 = kPi * kPi;
         const double eps_inv = 1.0 / eps_;
 
         for (int i = 1; i <= m1_max; ++i) {
-            const double m1 = static_cast<double>(i);
+            const auto m1 = static_cast<double>(i);
             const double t = m1 * m1 * eps_inv;
 
             for (int j = 1; j <= m2_max; ++j) {
-                const double m2 = static_cast<double>(j);
-                const double b2 = kPi2 * (t + m2 * m2 * eps_);
+                const auto m2 = static_cast<double>(j);
+                const double b2 = pi2 * (t + m2 * m2 * eps_);
 
                 if (b2 > beta2_max) {
                     break;
                 }
 
-                modes.push_back({compute_omega(b2), compute_loss(b2), b2, m1, m2});
+                modes.push_back({
+                    .omega = compute_omega(b2),
+                    .loss = compute_loss(b2),
+                    .beta2 = b2,
+                    .mu1 = m1,
+                    .mu2 = m2,
+                });
             }
         }
 
@@ -411,7 +429,9 @@ namespace pmlib {
         mu2_.reserve(cap);
 
         for (const auto& mode : modes) {
-            if (omega_.size() >= spec_.max_modes) break;
+            if (omega_.size() >= spec_.max_modes) {
+                break;
+            }
 
             if (mode.omega < w_max && (kh * mode.loss) < 0.999) {
                 omega_.push_back(mode.omega);
@@ -474,43 +494,45 @@ namespace pmlib {
         rate_(sample_rate),
         oversampled_rate_(rate_.value * static_cast<double>(std::clamp(oversample_factor, 1, 32))),
         oversample_factor_(std::clamp(oversample_factor, 1, 32)),
-        mr_(mr ? mr : std::pmr::get_default_resource()),
+        mr_((mr != nullptr) ? mr : std::pmr::get_default_resource()),
         spec_map_(mr),
         elements_(mr),
         connections_(mr),
         offsets_(mr),
         inputs_(mr),
         outputs_(mr),
-        state_(mr),
-        y_(mr),
-        k_(mr),
-        kn_(mr),
-        gamma_(mr),
-        beta_(mr),
-        g_(mr),
-        pi_(mr),
-        po_(mr),
+        state_(AlignedPmrAllocator<double>{mr}),
+        y_(AlignedPmrAllocator<double>{mr}),
+        k_(AlignedPmrAllocator<double>{mr}),
+        kn_(AlignedPmrAllocator<double>{mr}),
+        gamma_(AlignedPmrAllocator<double>{mr}),
+        beta_(AlignedPmrAllocator<double>{mr}),
+        g_(AlignedPmrAllocator<double>{mr}),
+        pi_(AlignedPmrAllocator<double>{mr}),
+        po_(AlignedPmrAllocator<double>{mr}),
         block_inputs_(mr),
         block_outputs_(mr),
         oversampled_inputs_(mr),
         oversampled_outputs_(mr) {}
 
     Network& Network::add_connection(Locatable a, Spring spring) {
-        connections_.push_back({resolve(a), std::nullopt, spring.sanitized()});
+        connections_.push_back({.a = resolve(a), .b = std::nullopt, .spring = spring.sanitized()});
 
         return *this;
     }
 
     Network& Network::add_connection(Locatable a, Locatable b, Spring spring) {
-        connections_.push_back({resolve(a), resolve(b), spring.sanitized()});
+        connections_.push_back({.a = resolve(a), .b = resolve(b), .spring = spring.sanitized()});
 
         return *this;
     }
 
     void Network::update_connection(std::size_t idx, double K, double gamma, double beta) noexcept {
-        if (idx >= k_.size()) return;
+        if (idx >= k_.size()) {
+            return;
+        }
 
-        const Spring s = Spring{K, gamma, beta}.sanitized();
+        const Spring s = Spring{.K = K, .gamma = gamma, .beta = beta}.sanitized();
 
         k_[idx] = s.K;
         kn_[idx] = s.K / (s.gamma + 1.0);
@@ -519,13 +541,13 @@ namespace pmlib {
     }
 
     Network& Network::add_input(Locatable locatable, double gain) {
-        inputs_.push_back({resolve(locatable), detail::clamp(gain, -1e6, 1e6, 0.0)});
+        inputs_.push_back({.target = resolve(locatable), .gain = detail::clamp(gain, -1e6, 1e6, 0.0)});
 
         return *this;
     }
 
     Network& Network::add_output(Locatable locatable, double gain) {
-        outputs_.push_back({resolve(locatable), detail::clamp(gain, -1e6, 1e6, 0.0)});
+        outputs_.push_back({.target = resolve(locatable), .gain = detail::clamp(gain, -1e6, 1e6, 0.0)});
 
         return *this;
     }
@@ -578,8 +600,13 @@ namespace pmlib {
     void Network::reset() noexcept {
         reset_state();
 
-        if (interpolator_) interpolator_->reset();
-        if (decimator_) decimator_->reset();
+        if (interpolator_) {
+            interpolator_->reset();
+        }
+
+        if (decimator_) {
+            decimator_->reset();
+        }
     }
 
     void Network::tick(std::span<const double> inputs, std::span<double> outputs) noexcept {
@@ -601,11 +628,13 @@ namespace pmlib {
     void Network::tick_internal(std::span<const double> inputs, std::span<double> outputs) noexcept {
         const std::size_t n = padded_modes_;
 
-        if (n == 0) return;
+        if (n == 0) {
+            return;
+        }
 
-        double* __restrict q = std::assume_aligned<kSimdAlignment>(state_ptr(kQ));
-        double* __restrict vq = std::assume_aligned<kSimdAlignment>(state_ptr(kVq));
-        double* __restrict fe = std::assume_aligned<kSimdAlignment>(state_ptr(kFe));
+        double* __restrict q = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::Q));
+        double* __restrict vq = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::Vq));
+        double* __restrict fe = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::Fe));
 
         // 1 - External force vector @f$ \mathbf{f}_{e}^{n} = P_{i} f_e^{n} @f$
         const std::size_t num_inputs = std::min(inputs_.size(), inputs.size());
@@ -629,7 +658,17 @@ namespace pmlib {
             }
 
             const double gamma = gamma_[i];
-            const double pg = (gamma == 1.0) ? penetration : ((gamma == 2.0) ? (penetration * penetration) : std::pow(penetration, gamma));
+            const double pg = [&] noexcept {
+                if (gamma == 1.0) {
+                    return penetration;
+                }
+
+                if (gamma == 2.0) {
+                    return penetration * penetration;
+                }
+
+                return std::pow(penetration, gamma);
+            }();
             const double sgn = (eta > 0.0) ? 1.0 : -1.0;
 
             phi += kn_[i] * (pg * penetration);
@@ -683,7 +722,9 @@ namespace pmlib {
 
     template <std::floating_point Sample>
     void Network::process_impl(std::span<const Sample* const> inputs, std::span<Sample* const> outputs, std::size_t num_frames) noexcept {
-        if (num_frames == 0) return;
+        if (num_frames == 0) {
+            return;
+        }
 
         const std::size_t ni = std::min(inputs_.size(), inputs.size());
         const std::size_t no = std::min(outputs_.size(), outputs.size());
@@ -760,12 +801,12 @@ namespace pmlib {
         const double kh = oversampled_rate_.time_step_half;
         const double k2 = k * k;
 
-        state_.assign(kNumStateSlices * padded_modes_, 0.0);
+        state_.assign(std::to_underlying(StateSlice::NumStateSlices) * padded_modes_, 0.0);
 
-        double* c1 = state_ptr(kC1);
-        double* c2 = state_ptr(kC2);
-        double* mp1 = state_ptr(kMp1);
-        double* mp2 = state_ptr(kMp2);
+        double* c1 = state_ptr(StateSlice::C1);
+        double* c2 = state_ptr(StateSlice::C2);
+        double* mp1 = state_ptr(StateSlice::Mp1);
+        double* mp2 = state_ptr(StateSlice::Mp2);
 
         for (const auto& [element, range] : std::views::zip(elements_, offsets_)) {
             const auto [start, end] = range;
@@ -793,11 +834,11 @@ namespace pmlib {
     void Network::build_matrices() {
         std::pmr::vector<double> chi(padded_modes_, 0.0, mr_);
 
-        auto node_idx = [](const Node& node) noexcept {
+        auto node_idx = [](const Node& node) {
             return std::visit([](const auto& n) noexcept { return n.idx; }, node);
         };
 
-        auto evaluate_chi = [this, &node_idx](const Node& node, std::span<double> out) noexcept {
+        auto evaluate_chi = [this, &node_idx](const Node& node, std::span<double> out) {
             const auto& element = *elements_[node_idx(node)];
 
             std::visit(make_visitor{
@@ -871,7 +912,7 @@ namespace pmlib {
 
     void Network::reset_state() noexcept {
         if (padded_modes_ > 0) {
-            std::memset(state_ptr(kQ), 0, 3 * padded_modes_ * sizeof(double));
+            std::memset(state_ptr(StateSlice::Q), 0, 3 * padded_modes_ * sizeof(double));
         }
 
         psi_ = std::sqrt(eps0_);
@@ -882,17 +923,17 @@ namespace pmlib {
         const double kh = oversampled_rate_.time_step_half;
         const double sr = oversampled_rate_.value;
 
-        const double* __restrict c1 = std::assume_aligned<kSimdAlignment>(state_ptr(kC1));
-        const double* __restrict c2 = std::assume_aligned<kSimdAlignment>(state_ptr(kC2));
-        const double* __restrict mp1 = std::assume_aligned<kSimdAlignment>(state_ptr(kMp1));
-        const double* __restrict mp2 = std::assume_aligned<kSimdAlignment>(state_ptr(kMp2));
-        double* __restrict q = std::assume_aligned<kSimdAlignment>(state_ptr(kQ));
-        double* __restrict qm1 = std::assume_aligned<kSimdAlignment>(state_ptr(kQm1));
-        double* __restrict vq = std::assume_aligned<kSimdAlignment>(state_ptr(kVq));
-        double* __restrict v = std::assume_aligned<kSimdAlignment>(state_ptr(kV));
-        double* __restrict a = std::assume_aligned<kSimdAlignment>(state_ptr(kA));
-        double* __restrict d = std::assume_aligned<kSimdAlignment>(state_ptr(kD));
-        double* __restrict fe = std::assume_aligned<kSimdAlignment>(state_ptr(kFe));
+        const double* __restrict c1 = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::C1));
+        const double* __restrict c2 = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::C2));
+        const double* __restrict mp1 = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::Mp1));
+        const double* __restrict mp2 = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::Mp2));
+        double* __restrict q = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::Q));
+        double* __restrict qm1 = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::Qm1));
+        double* __restrict vq = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::Vq));
+        double* __restrict v = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::V));
+        double* __restrict a = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::A));
+        double* __restrict d = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::D));
+        double* __restrict fe = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::Fe));
 
         project_columns(n, connections_.size(), g_, [this](std::size_t c) { return y(c); }, v);
 
@@ -928,13 +969,13 @@ namespace pmlib {
         const std::size_t n = padded_modes_;
         const double sr = oversampled_rate_.value;
 
-        const double* __restrict c1 = std::assume_aligned<kSimdAlignment>(state_ptr(kC1));
-        const double* __restrict c2 = std::assume_aligned<kSimdAlignment>(state_ptr(kC2));
-        const double* __restrict mp2 = std::assume_aligned<kSimdAlignment>(state_ptr(kMp2));
-        const double* __restrict fe = std::assume_aligned<kSimdAlignment>(state_ptr(kFe));
-        double* __restrict q = std::assume_aligned<kSimdAlignment>(state_ptr(kQ));
-        double* __restrict qm1 = std::assume_aligned<kSimdAlignment>(state_ptr(kQm1));
-        double* __restrict vq = std::assume_aligned<kSimdAlignment>(state_ptr(kVq));
+        const double* __restrict c1 = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::C1));
+        const double* __restrict c2 = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::C2));
+        const double* __restrict mp2 = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::Mp2));
+        const double* __restrict fe = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::Fe));
+        double* __restrict q = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::Q));
+        double* __restrict qm1 = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::Qm1));
+        double* __restrict vq = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::Vq));
 
         for (std::size_t m = 0; m < n; ++m) {
             const double qc = q[m];
@@ -972,14 +1013,14 @@ namespace pmlib {
 
     Network::Node Network::resolve(Locatable1D locatable) {
         return Node1D{
-            .idx = get_or_add_element(locatable.spec),
+            .idx = get_or_add_element(*locatable.spec),
             .x = detail::clamp(locatable.x, 0.0, 1.0, 0.5),
         };
     }
 
     Network::Node Network::resolve(Locatable2D locatable) {
         return Node2D{
-            .idx = get_or_add_element(locatable.spec),
+            .idx = get_or_add_element(*locatable.spec),
             .x = detail::clamp(locatable.x, 0.0, 1.0, 0.5),
             .y = detail::clamp(locatable.y, 0.0, 1.0, 0.5),
         };
