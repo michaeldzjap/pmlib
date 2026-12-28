@@ -113,7 +113,7 @@ jobs:
 
       - name: Fetch SuperCollider plugin headers
         run: >
-          git clone --depth 1 --branch Version-3.14.1
+          git clone --depth 1 --branch Version-3.13.0
           https://github.com/supercollider/supercollider /tmp/supercollider
 
       - name: Configure CMake
@@ -124,7 +124,7 @@ jobs:
           -DPMLIB_BUILD_SUPERCOLLIDER=ON
           -DPMLIB_NATIVE_ARCH=OFF
           -DSC_PATH=/tmp/supercollider
-          -DCMAKE_INSTALL_PREFIX=/usr/local/share/SuperCollider/Extensions
+          -DCMAKE_INSTALL_PREFIX=/usr/share/SuperCollider/Extensions
 
       - name: Build & Install UGen
         run: >

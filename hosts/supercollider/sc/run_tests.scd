@@ -1,5 +1,13 @@
 (
 Routine({
+    30.wait;
+
+    "ERROR: TestPMNetwork timed out after 30s.".postln;
+
+    1.exit;
+}).play(SystemClock);
+
+Routine({
     UnitTest.reset;
     UnitTest.reportPasses = true;
 
