@@ -36,16 +36,6 @@ namespace {
             }
         }
 
-        void mul(std::size_t n, const double* __restrict a, const double* __restrict b, double* __restrict y) noexcept {
-            a = std::assume_aligned<kSimdAlignment>(a);
-            b = std::assume_aligned<kSimdAlignment>(b);
-            y = std::assume_aligned<kSimdAlignment>(y);
-
-            for (std::size_t m = 0; m < n; ++m) {
-                y[m] = a[m] * b[m];
-            }
-        }
-
         void axpy(std::size_t n, double a, const double* __restrict x, double* __restrict y) noexcept {
             x = std::assume_aligned<kSimdAlignment>(x);
             y = std::assume_aligned<kSimdAlignment>(y);
@@ -662,7 +652,7 @@ void Network::tick_internal(std::span<const double> inputs, std::span<double> ou
         linear_advance();
     }
 
-    // 5 - Read out outputs  @f$ P_{o} \delta_{k+} q^{n} @f$
+    // 5 - Read out outputs @f$ P_{o} \delta_{k+} q^{n} @f$
     const std::size_t no = std::min(outputs_.size(), outputs.size());
 
     for (std::size_t i = 0; i < no; ++i) {
@@ -901,36 +891,55 @@ void Network::sav_advance() noexcept {
     double* __restrict v = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::V));
     double* __restrict a = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::A));
     double* __restrict d = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::D));
-    double* __restrict fe = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::Fe));
+    const double* __restrict fe = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::Fe));
 
     project_columns(n, connections_.size(), g_, [this](std::size_t c) { return y(c); }, v);
 
-    simd::mul(n, mp1, v, a);
-
-    const double sc = psi_ - 0.25 * simd::dot(n, v, qm1);
+    // Pass 1: Compute a = mp1 * v while accumulating <v, qm1> and <v, a>
+    double v_dot_qm1 = 0.0;
+    double v_dot_a = 0.0;
 
     for (std::size_t m = 0; m < n; ++m) {
-        d[m] = c1[m] * q[m] + c2[m] * qm1[m] + mp2[m] * (fe[m] - sc * v[m]);
+        const double vm = v[m];
+        const double am = mp1[m] * vm;
+
+        a[m] = am;
+        v_dot_qm1 += vm * qm1[m];
+        v_dot_a += vm * am;
     }
 
-    const double bd = kh * simd::dot(n, v, d);
-    const double ba = kh * simd::dot(n, v, a);
+    const double sc = psi_ - 0.25 * v_dot_qm1;
+    const double ba = kh * v_dot_a;
+
+    // Pass 2: Compute unconstrained d[m] while accumulating <v, d>
+    double v_dot_d = 0.0;
+
+    for (std::size_t m = 0; m < n; ++m) {
+        const double vm = v[m];
+        const double dm = c1[m] * q[m] + c2[m] * qm1[m] + mp2[m] * (fe[m] - sc * vm);
+
+        d[m] = dm;
+        v_dot_d += vm * dm;
+    }
+
+    const double bd = kh * v_dot_d;
     const double ss = bd / (1.0 + ba);
 
-    double* __restrict dq = fe; // Re-use dead fe buffer for @f$ q^{n + 1} - q^{n - 1} @f$
+    // Pass 3: Update modal state and accumulate <v, qn - qp> for psi_
+    double v_dot_dq = 0.0;
 
     for (std::size_t m = 0; m < n; ++m) {
         const double qn = d[m] - ss * a[m];
         const double qc = q[m];
         const double qp = qm1[m];
 
-        dq[m] = qn - qp;
         vq[m] = (qn - qc) * sr;
         qm1[m] = qc;
         q[m] = qn;
+        v_dot_dq += v[m] * (qn - qp);
     }
 
-    psi_ += 0.5 * simd::dot(n, v, dq);
+    psi_ += 0.5 * v_dot_dq;
 }
 
 void Network::linear_advance() noexcept {
