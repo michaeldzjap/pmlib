@@ -1,12 +1,13 @@
 (
-UnitTest.reportPasses = true;
-
-TestPMNetwork.run;
-
 Routine({
-    while { UnitTest.running } { 0.1.wait };
+    UnitTest.reset;
+    UnitTest.reportPasses = true;
 
-    0.2.wait;
+    TestPMNetwork.findTestMethods.do { |method|
+        TestPMNetwork.new.runTestMethod(method, false);
+    };
+
+    UnitTest.report;
 
     (UnitTest.failures.size > 0).if { 1.exit } { 0.exit };
 }).play(AppClock);

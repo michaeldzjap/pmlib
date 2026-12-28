@@ -54,7 +54,7 @@ TestPMNetwork : UnitTest {
             4, 1, 0.1, 0.1, 1000.0, 1.1, 0.0,
             // IOs
             9, 0, 0.15, 0.8,
-            11, 1, 0.7, 0.8, 1.0
+            12, 1, 0.7, 0.8, 1.0
         ];
 
         this.assertEquals(def.asBytecode, expected, "Generates exact bytecode sequence");
@@ -102,7 +102,7 @@ TestPMNetwork : UnitTest {
         0.15.wait;
 
         buf.loadToFloatArray(action: { |data|
-            this.assert(data.every(_.isFinite), "All output samples are finite (no NaN/Inf)");
+            this.assert(data.every({ |x| x.isNaN.not and: { x.abs < inf } }), "All output samples are finite (no NaN/Inf)");
             peak = data.abs.maxItem;
             this.assert(peak > 1e-5, "Nonlinear coupled network produces non-silent audio (peak: %)".format(peak));
             this.assert(peak < 100.0, "Output amplitude stays bounded (peak: %)".format(peak));

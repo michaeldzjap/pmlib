@@ -22,7 +22,7 @@ PMLocatable : PMDimensionable {
     spec_ { |value|
         value.isKindOf(PMResonator).not.if {
             Error("Spec must be an instance of PMResonator.").throw;
-        }
+        };
 
         spec = value;
     }
@@ -30,12 +30,10 @@ PMLocatable : PMDimensionable {
 
 PMLocatable1D : PMLocatable {
     *new { |spec, location|
-        ^super.new.init(spec, location);
+        ^super.new(spec).initLocation(location);
     }
 
-    init { |spec, location|
-        super.init(spec);
-
+    initLocation { |location|
         this.location = location;
     }
 
@@ -46,7 +44,7 @@ PMLocatable1D : PMLocatable {
     location_ { |value|
         value.isNumber.not.if {
             Error("Location must be a number between 0.0 and 1.0.").throw;
-        }
+        };
 
         location = value.clip(0.0, 1.0);
     }
@@ -54,12 +52,10 @@ PMLocatable1D : PMLocatable {
 
 PMLocatable2D : PMLocatable {
     *new { |spec, location|
-        ^super.new.init(spec, location);
+        ^super.new(spec).initLocation(location);
     }
 
-    init { |spec, location|
-        super.init(spec);
-
+    initLocation { |location|
         this.location = location;
     }
 
