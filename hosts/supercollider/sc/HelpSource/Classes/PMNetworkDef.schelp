@@ -4,14 +4,14 @@ categories:: UGens>PhysicalModels
 related:: Classes/PMNetwork, Classes/PMResonator1D, Classes/PMResonator2D, Classes/PMSpring, Classes/PMLocatable1D, Classes/PMLocatable2D
 
 DESCRIPTION::
-PMNetworkDef defines the resonators, nonlinear spring connections, and I/O ports of a physical-modeling network on the client before instantiating link::Classes/PMNetwork:: inside a SynthDef.
+PMNetworkDef defines a specific configuration of 1D and 2D resonators, nonlinear spring connections, and I/O ports, collectively forming a nonlinearly interconnected network of resonators. The network is defined client-side before instantiating link::Classes/PMNetwork:: inside a SynthDef.
 
 Each unique link::Classes/PMResonator1D:: or link::Classes/PMResonator2D:: instance is automatically registered once by identity, so attaching multiple connections or locatables to the same spec object shares that physical resonator.
 
 CLASSMETHODS::
 
 METHOD:: new
-Create an empty network definition.
+Create a new network definition.
 
 INSTANCEMETHODS::
 
@@ -65,3 +65,90 @@ Return the bytecode representation of the network for use with link::Classes/PMN
 
 RETURNS::
 The bytecode representation of the network.
+
+EXAMPLES::
+
+code::
+// Helper that compiles any client-side PMNetworkDef into a reusable SynthDef
+(
+~makeModalSynthDef = { |name, def, oversample = 2|
+    SynthDef(name, { |out = 0, amp = 0.5, excFreq = 2, gate = 1|
+        var exc = EnvGen.ar(Env.perc(0.001, 0.015), Impulse.kr(excFreq)) * PinkNoise.ar(0.5);
+        var sig = PMNetwork.ar(def, exc ! def.numInputs, oversample: oversample);
+        var env = EnvGen.kr(Env.asr(0.005, 1.0, 0.1), gate, doneAction: Done.freeSelf);
+
+        Out.ar(out, sig * amp * env);
+    }).add;
+};
+)
+
+// 1. Single 1D stiff string with a nonlinear boundary spring
+(
+var string = PMResonator1D(gamma: 260, kappa: 0.08, sigma0: 0.7, sigma1: 0.002, maxModes: 48);
+var def = PMNetworkDef.new;
+
+// Anchor one point against a nonlinear boundary spring
+def.addConnection(string.at(0.12), PMSpring(k: 3000, gamma: 1.8));
+def.addInput(string.at(0.22), 1.0);
+def.addOutput(string.at(0.78), 0.6);
+
+~makeModalSynthDef.(\pmStiffString, def, oversample: 2);
+)
+
+x = Synth(\pmStiffString, [\excFreq, 3, \amp, 0.7]);
+x.set(\gate, 0);
+
+// 2. Coupled 1D string + 2D plate with stereo pickups
+(
+var string = PMResonator1D(gamma: 190, kappa: 0.04, sigma0: 0.5, sigma1: 0.001, maxModes: 40);
+var plate = PMResonator2D(gamma: 130, kappa: 0.35, sigma0: 1.1, sigma1: 0.004, eps: 1.4, maxModes: 64);
+var def = PMNetworkDef.new;
+
+// Couple string bridge to plate
+def.addConnection(string.at(0.92), plate.at(0.32@0.44), PMSpring(k: 5500, gamma: 1.5));
+
+// Excite the string and tap two distinct points on the plate for stereo
+def.addInput(string.at(0.18), 1.0);
+def.addOutput(plate.at(0.25@0.75), 0.5);
+def.addOutput(plate.at(0.78@0.30), 0.5);
+
+~makeModalSynthDef.(\pmStringPlate, def, oversample: 4);
+)
+
+x = Synth(\pmStringPlate, [\excFreq, 1.5, \amp, 0.6]);
+x.set(\gate, 0);
+
+// 3. Unilateral snare/rattle effect using a contact gap (beta > 0)
+(
+var membrane = PMResonator2D(gamma: 165, kappa: 0.02, sigma0: 1.8, sigma1: 0.003, eps: 1.0, maxModes: 56);
+var rattleBar = PMResonator1D(gamma: 0, kappa: 4.5, sigma0: 3.5, sigma1: 0.01, mass: 0.002, maxModes: 24);
+var def = PMNetworkDef.new;
+
+// Rattle bar engages only when displacement exceeds beta = 0.0015
+def.addConnection(membrane.at(0.45@0.52), rattleBar.at(0.5), PMSpring(k: 12000, gamma: 1.3, beta: 0.0015));
+def.addInput(membrane.at(0.35@0.40), 1.0);
+def.addOutput(membrane.at(0.65@0.60), 0.5);
+
+~makeModalSynthDef.(\pmSnareRattle, def, oversample: 4);
+)
+
+x = Synth(\pmSnareRattle, [\excFreq, 2, \amp, 0.8]);
+x.set(\gate, 0);
+
+// 4. Inspecting compiled bytecode and port counts before building a SynthDef
+(
+var bar1 = PMResonator1D(gamma: 0, kappa: 1.8, maxModes: 20);
+var bar2 = PMResonator1D(gamma: 0, kappa: 2.3, maxModes: 20);
+var def = PMNetworkDef.new;
+
+def.addConnection(bar1.at(0.5), bar2.at(0.5), PMSpring(k: 2000, gamma: 1.2));
+def.addInput(bar1.at(0.2), 1.0);
+def.addInput(bar2.at(0.2), 0.5);
+def.addOutput(bar1.at(0.8), 0.5);
+def.addOutput(bar2.at(0.8), 0.5);
+
+"Inputs: %, Outputs: %, Connections: %".format(def.numInputs, def.numOutputs, def.numConnections).postln;
+"Bytecode length: % floats".format(def.asBytecode.size).postln;
+)
+::
+

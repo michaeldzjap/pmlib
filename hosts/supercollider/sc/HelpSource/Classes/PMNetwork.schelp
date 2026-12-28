@@ -1,0 +1,52 @@
+TITLE:: PMNetwork
+summary:: Physical modeling modal synthesis network UGen
+categories:: UGens>PhysicalModels
+related:: Classes/PMNetworkDef, Classes/PMResonator1D, Classes/PMResonator2D, Classes/PMSpring
+
+DESCRIPTION::
+code::PMNetwork:: synthesizes coupled 1D and 2D modal resonators connected by nonlinear springs in real time using a Scalar Auxiliary Variable (SAV) numerical solver [0.1.6]. The network topology, resonators, connections, and I/O ports are configured via a link::Classes/PMNetworkDef:: [0.1.6].
+
+CLASSMETHODS::
+
+METHOD:: ar
+Create an audio-rate modal synthesis network [0.1.6].
+
+ARGUMENT:: def
+An instance of link::Classes/PMNetworkDef:: describing the network topology [0.1.6].
+
+ARGUMENT:: inputs
+An audio-rate link::Classes/UGen:: or array of audio-rate UGens matching code::def.numInputs:: [0.1.6].
+
+ARGUMENT:: oversample
+Integer oversampling factor (1 to 32) applied internally with polyphase FIR filtering [0.1.6].
+
+ARGUMENT:: eps0
+SAV regularization constant preventing division by zero when potential energy approaches zero [0.1.6].
+
+ARGUMENT:: mul
+Output amplitude scaling factor [0.1.6].
+
+ARGUMENT:: add
+Output DC offset [0.1.6].
+
+RETURNS::
+A multi-channel audio-rate output matching code::def.numOutputs:: (minimum 1 channel) [0.1.6].
+
+EXAMPLES::
+
+code::
+(
+{
+    var string = PMResonator1D(gamma: 220, kappa: 0.05, sigma0: 0.8, sigma1: 0.002, maxModes: 48);
+    var plate = PMResonator2D(gamma: 140, kappa: 0.3, sigma0: 1.2, sigma1: 0.005, eps: 1.4, maxModes: 64);
+    var def = PMNetworkDef.new;
+    var exc = Impulse.ar(2) * 0.5;
+
+    def.addConnection(string.at(0.35), plate.at(0.4@0.6), PMSpring(k: 4000, gamma: 1.4));
+    def.addInput(string.at(0.15), 1.0);
+    def.addOutput(plate.at(0.7@0.8), 0.5);
+
+    PMNetwork.ar(def, exc, oversample: 2).dup;
+}.play;
+)
+::

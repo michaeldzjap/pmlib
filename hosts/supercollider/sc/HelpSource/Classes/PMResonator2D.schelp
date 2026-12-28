@@ -1,0 +1,63 @@
+TITLE:: PMResonator2D
+summary:: 2D rectangular membrane or thin plate modal resonator specification
+categories:: UGens>PhysicalModels
+related:: Classes/PMResonator, Classes/PMResonator1D, Classes/PMLocatable2D, Classes/PMNetworkDef
+
+DESCRIPTION::
+code::PMResonator2D:: specifies a two-dimensional rectangular resonator (such as a membrane when code::kappa == 0:: or a Kirchhoff thin plate when code::kappa > 0::) with aspect ratio code::eps:: and simply supported boundaries [0.1.6].
+
+CLASSMETHODS::
+
+METHOD:: new
+Create a new 2D resonator specification [0.1.6].
+
+ARGUMENT:: gamma
+Wave speed parameter (non-negative) [0.1.6].
+
+ARGUMENT:: kappa
+Bending stiffness parameter (non-negative) [0.1.6].
+
+ARGUMENT:: sigma0
+Frequency-independent damping coefficient (non-negative) [0.1.6].
+
+ARGUMENT:: sigma1
+Frequency-dependent damping coefficient (non-negative) [0.1.6].
+
+ARGUMENT:: mass
+Effective modal mass (strictly positive) [0.1.6].
+
+ARGUMENT:: eps
+Aspect ratio epsilon (strictly positive). A value of code::1.0:: represents a square domain [0.1.6].
+
+ARGUMENT:: maxModes
+Maximum number of modes retained after sorting by modal frequency (strictly positive integer) [0.1.6].
+
+INSTANCEMETHODS::
+
+METHOD:: eps
+Get or set the aspect ratio epsilon (strictly positive) [0.1.6].
+
+METHOD:: dimension
+Returns code::2:: [0.1.6].
+
+METHOD:: at
+Create a link::Classes/PMLocatable2D:: referencing a normalized 2D coordinate on the resonator [0.1.6].
+
+ARGUMENT:: location
+A link::Classes/Point:: (code::x@y::) or 2-element link::Classes/Array:: (code::[x, y]::) with normalized coordinates between code::0.0:: and code::1.0:: [0.1.6].
+
+RETURNS::
+A link::Classes/PMLocatable2D:: instance [0.1.6].
+
+METHOD:: asBytecode
+Serialize the 2D specification into an 8-element bytecode array [0.1.6].
+
+EXAMPLES::
+
+code::
+(
+var plate = PMResonator2D(gamma: 120, kappa: 0.45, sigma0: 1.0, sigma1: 0.004, eps: 1.618, maxModes: 64);
+var pickup = plate.at(0.35@0.65);
+pickup.location.postln;
+)
+::

@@ -1,0 +1,42 @@
+TITLE:: PMLocatable2D
+summary:: Normalized 2D coordinate point on a PMResonator2D
+categories:: UGens>PhysicalModels
+related:: Classes/PMResonator2D, Classes/PMLocatable1D, Classes/PMNetworkDef, Classes/PMSpring
+
+DESCRIPTION::
+code::PMLocatable2D:: pairs a link::Classes/PMResonator2D:: specification with a normalized 2D coordinate (stored as a link::Classes/Point:: with coordinates clipped to code::0.0..1.0::). Instances are typically created via link::Classes/PMResonator2D#-at:: and passed to link::Classes/PMNetworkDef#-addConnection::, link::Classes/PMNetworkDef#-addInput::, or link::Classes/PMNetworkDef#-addOutput::.
+
+CLASSMETHODS::
+
+METHOD:: new
+Create a new 2D locatable reference.
+
+ARGUMENT:: spec
+An instance of link::Classes/PMResonator2D::.
+
+ARGUMENT:: location
+A link::Classes/Point:: (code::x@y::) or 2-element link::Classes/Array:: (code::[x, y]::) of numbers between code::0.0:: and code::1.0:: (coordinates outside this range are clipped).
+
+INSTANCEMETHODS::
+
+METHOD:: spec
+Get or set the target link::Classes/PMResonator2D::.
+
+METHOD:: location
+Get or set the normalized coordinate as a link::Classes/Point:: (accepts a link::Classes/Point:: or 2-element link::Classes/Array::; clipped to code::0.0..1.0::).
+
+METHOD:: dimension
+Returns code::2::.
+
+EXAMPLES::
+
+code::
+(
+var plate = PMResonator2D(gamma: 140, kappa: 0.3, eps: 1.5);
+var def = PMNetworkDef.new;
+
+// Created idiomatically via .at(x@y) or .at([x, y]):
+def.addInput(plate.at(0.25@0.35), 1.0);
+def.addOutput(plate.at([0.7, 0.8]), 0.6);
+)
+::
