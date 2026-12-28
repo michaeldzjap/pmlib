@@ -90,11 +90,13 @@ TestPMNetwork : UnitTest {
         this.bootServer;
 
         buf = Buffer.alloc(Server.default, 2048, 2);
+
         Server.default.sync;
 
         synth = {
             var exc = Impulse.ar(0);
             var sig = PMNetwork.ar(def, [exc], oversample: 2);
+
             RecordBuf.ar(sig, buf, loop: 0, doneAction: Done.freeSelf);
             Silent.ar(2);
         }.play;
@@ -103,7 +105,9 @@ TestPMNetwork : UnitTest {
 
         buf.loadToFloatArray(action: { |data|
             this.assert(data.every({ |x| x.isNaN.not and: { x.abs < inf } }), "All output samples are finite (no NaN/Inf)");
+
             peak = data.abs.maxItem;
+
             this.assert(peak > 1e-5, "Nonlinear coupled network produces non-silent audio (peak: %)".format(peak));
             this.assert(peak < 100.0, "Output amplitude stays bounded (peak: %)".format(peak));
         });
