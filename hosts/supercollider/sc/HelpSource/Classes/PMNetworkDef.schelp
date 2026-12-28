@@ -1,0 +1,67 @@
+TITLE:: PMNetworkDef
+summary:: Client-side topology builder for PMNetwork
+categories:: UGens>PhysicalModels
+related:: Classes/PMNetwork, Classes/PMResonator1D, Classes/PMResonator2D, Classes/PMSpring, Classes/PMLocatable1D, Classes/PMLocatable2D
+
+DESCRIPTION::
+PMNetworkDef defines the resonators, nonlinear spring connections, and I/O ports of a physical-modeling network on the client before instantiating link::Classes/PMNetwork:: inside a SynthDef.
+
+Each unique link::Classes/PMResonator1D:: or link::Classes/PMResonator2D:: instance is automatically registered once by identity, so attaching multiple connections or locatables to the same spec object shares that physical resonator.
+
+CLASSMETHODS::
+
+METHOD:: new
+Create an empty network definition.
+
+INSTANCEMETHODS::
+
+METHOD:: numConnections
+Return the number of connections that make up the network.
+
+RETURNS::
+The number of connections.
+
+METHOD:: addConnection
+Add either a ground connection (one locatable + spring) or an element-to-element connection (two locatables + spring).
+
+ARGUMENT:: a
+A link::Classes/PMLocatable1D:: or link::Classes/PMLocatable2D:: (created via code::spec.at(x):: or code::spec.at(x, y)::).
+
+ARGUMENT:: b
+Either a second locatable (for two-way coupling) or a link::Classes/PMSpring:: (for ground coupling).
+
+ARGUMENT:: spring
+A link::Classes/PMSpring:: when connecting two elements; omit or pass code::nil:: for ground connections.
+
+RETURNS::
+The network definition instance the method was called on so it can be used for method chaining.
+
+METHOD:: addInput
+Register an input port where an external excitation force is applied.
+
+ARGUMENT:: locatable
+A link::Classes/PMLocatable1D::, or link::Classes/PMLocatable2D::.
+
+ARGUMENT:: gain
+The gain multiplier that will be applied to the input signal.
+
+RETURNS::
+The network definition instance the method was called on so it can be used for method chaining.
+
+METHOD:: addOutput
+Register an output port from which element velocity is read out.
+
+ARGUMENT:: locatable
+A link::Classes/PMLocatable1D::, or link::Classes/PMLocatable1D::.
+
+ARGUMENT:: gain
+The gain multiplier that will be applied to the output signal.
+
+RETURNS::
+The network definition instance the method was called on so it can be used for method chaining.
+
+METHOD:: asBytecode
+Return the bytecode representation of the network for use with link::Classes/PMNetwork::.
+
+RETURNS::
+The bytecode representation of the network.
