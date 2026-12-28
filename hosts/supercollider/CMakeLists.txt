@@ -58,5 +58,9 @@ install(TARGETS PMLibUGens DESTINATION "${INSTALL_DIR}")
 if(SUPERNOVA)
     install(TARGETS PMLibUGens_supernova DESTINATION "${INSTALL_DIR}")
 endif()
-install(FILES sc/PMLibUGens.sc DESTINATION "${INSTALL_DIR}/Classes")
+install(FILES
+    sc/PMLibUGens.sc
+    sc/TestPMNetwork.sc
+    DESTINATION "${INSTALL_DIR}/Classes"
+)
 install(DIRECTORY sc/HelpSource DESTINATION "${INSTALL_DIR}")

@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   lint:
-    name: Lint (clang-tidy)
+    name: Lint
     runs-on: ubuntu-26.04
     steps:
       - name: Checkout repository
@@ -46,7 +46,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Linux (GCC + ASan/UBSan)
+          - name: Linux (GCC + ASan / UBSan)
             os: ubuntu-26.04
             build_type: Debug
             cxx_flags: "-fsanitize=address,undefined -fno-omit-frame-pointer"
@@ -54,7 +54,7 @@ jobs:
             os: ubuntu-26.04
             build_type: Release
             cxx_flags: ""
-          - name: macOS (AppleClang + ASan/UBSan)
+          - name: macOS (AppleClang + ASan / UBSan)
             os: macos-latest
             build_type: Debug
             cxx_flags: "-fsanitize=address,undefined -fno-omit-frame-pointer"
@@ -92,3 +92,50 @@ jobs:
 
       - name: Run CTest
         run: ctest --test-dir build -C ${{ matrix.build_type }} --output-on-failure
+
+  supercollider:
+    name: SuperCollider UGen & sclang Tests
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install SuperCollider & headless audio / X11 tools
+        run: >
+          sudo apt-get update &&
+          sudo apt-get install -y --no-install-recommends
+          supercollider-language
+          supercollider-server
+          xvfb
+          jackd2
+
+      - name: Fetch SuperCollider plugin headers
+        run: >
+          git clone --depth 1 --branch Version-3.14.1
+          https://github.com/supercollider/supercollider /tmp/supercollider
+
+      - name: Configure CMake
+        run: >
+          cmake -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DPMLIB_BUILD_TESTS=OFF
+          -DPMLIB_BUILD_SUPERCOLLIDER=ON
+          -DPMLIB_NATIVE_ARCH=OFF
+          -DSC_PATH=/tmp/supercollider
+          -DCMAKE_INSTALL_PREFIX=/usr/local/share/SuperCollider/Extensions
+
+      - name: Build & Install UGen
+        run: >
+          cmake --build build --parallel &&
+          sudo cmake --install build
+
+      - name: Run headless sclang unit tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          JACK_NO_AUDIO_RESERVATION: 1
+        run: >
+          jackd -r -d dummy -r 48000 -p 512 &
+          sleep 1 &&
+          xvfb-run -a sclang hosts/supercollider/sc/run_tests.scd
