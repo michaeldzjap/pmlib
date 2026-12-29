@@ -51,30 +51,23 @@ jobs:
   test:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: Linux (GCC + ASan / UBSan)
             os: ubuntu-26.04
-            build_type: Debug
-            cxx_flags: "-fsanitize=address,undefined -fno-omit-frame-pointer"
+            configs: "Debug"
           - name: Linux (GCC Release)
             os: ubuntu-26.04
-            build_type: Release
-            cxx_flags: ""
-          - name: macOS (AppleClang + ASan / UBSan)
+            configs: "Release"
+          - name: macOS (AppleClang Debug ASan / UBSan + Release)
             os: macos-latest
-            build_type: Debug
-            cxx_flags: "-fsanitize=address,undefined -fno-omit-frame-pointer"
-          - name: macOS (AppleClang Release)
-            os: macos-latest
-            build_type: Release
-            cxx_flags: ""
+            configs: "Debug Release"
           - name: Windows (MSVC Release)
             os: windows-latest
-            build_type: Release
-            cxx_flags: ""
+            configs: "Release"
 
     steps:
       - name: Checkout code
@@ -85,22 +78,27 @@ jobs:
       - name: Cache FetchContent dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: build/_deps
-          key: ${{ matrix.os }}-${{ matrix.build_type }}-catch2-v3.16.1
+          path: build-deps
+          key: ${{ matrix.os }}-catch2-v3.16.1
 
-      - name: Configure CMake
-        run: >
-          cmake -B build
-          -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
-          -DPMLIB_BUILD_TESTS=ON
-          -DPMLIB_NATIVE_ARCH=OFF
-          -DCMAKE_CXX_FLAGS="${{ matrix.cxx_flags }}"
-
-      - name: Build
-        run: cmake --build build --config ${{ matrix.build_type }} --parallel
-
-      - name: Run CTest
-        run: ctest --test-dir build -C ${{ matrix.build_type }} --output-on-failure
+      - name: Configure, Build & Test
+        shell: bash
+        run: |
+          for cfg in ${{ matrix.configs }}; do
+            echo "=== Building & Testing ($cfg) ==="
+            cxx_flags=""
+            if [ "$cfg" = "Debug" ]; then
+              cxx_flags="-fsanitize=address,undefined -fno-omit-frame-pointer"
+            fi
+            cmake -B "build-$cfg" \
+              -DCMAKE_BUILD_TYPE="$cfg" \
+              -DPMLIB_BUILD_TESTS=ON \
+              -DPMLIB_NATIVE_ARCH=OFF \
+              -DFETCHCONTENT_BASE_DIR="$PWD/build-deps" \
+              -DCMAKE_CXX_FLAGS="$cxx_flags"
+            cmake --build "build-$cfg" --config "$cfg" --parallel 2
+            ctest --test-dir "build-$cfg" -C "$cfg" --output-on-failure
+          done
 
   supercollider:
     name: SuperCollider UGen & sclang Tests
