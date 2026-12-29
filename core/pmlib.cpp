@@ -27,15 +27,6 @@ namespace {
             return sum;
         }
 
-        void scale(std::size_t n, double a, const double* __restrict x, double* __restrict y) noexcept {
-            x = std::assume_aligned<kSimdAlignment>(x);
-            y = std::assume_aligned<kSimdAlignment>(y);
-
-            for (std::size_t m = 0; m < n; ++m) {
-                y[m] = a * x[m];
-            }
-        }
-
         void axpy(std::size_t n, double a, const double* __restrict x, double* __restrict y) noexcept {
             x = std::assume_aligned<kSimdAlignment>(x);
             y = std::assume_aligned<kSimdAlignment>(y);
@@ -64,10 +55,12 @@ namespace {
         using Ts::operator()...;
     };
 
-    template <typename Weights, typename ColFn>
-    void project_columns(std::size_t n, std::size_t num_columns, const Weights& weights, ColFn get_column,
+    template <typename Weights, typename SliceFn>
+    void project_columns(std::size_t n, std::size_t num_columns, const Weights& weights, SliceFn get_slice,
                          double* __restrict dst) noexcept {
-        bool initialized = false;
+        dst = std::assume_aligned<kSimdAlignment>(dst);
+
+        std::memset(dst, 0, n * sizeof(double));
 
         for (std::size_t i = 0; i < num_columns; ++i) {
             const double w = weights[i];
@@ -76,19 +69,11 @@ namespace {
                 continue;
             }
 
-            if (! initialized) {
-                simd::scale(n, w, get_column(i), dst);
+            const auto [col_ptr, start, count] = get_slice(i);
 
-                initialized = true;
-
-                continue;
+            if (count > 0) {
+                simd::axpy(count, w, col_ptr + start, dst + start);
             }
-
-            simd::axpy(n, w, get_column(i), dst);
-        }
-
-        if (! initialized) {
-            std::memset(dst, 0, n * sizeof(double));
         }
     }
 
@@ -472,7 +457,8 @@ Network::Network(double eps0, double sample_rate, int oversample_factor, std::pm
       y_(AlignedPmrAllocator<double>{mr}), k_(AlignedPmrAllocator<double>{mr}), kn_(AlignedPmrAllocator<double>{mr}),
       gamma_(AlignedPmrAllocator<double>{mr}), beta_(AlignedPmrAllocator<double>{mr}),
       g_(AlignedPmrAllocator<double>{mr}), pi_(AlignedPmrAllocator<double>{mr}), po_(AlignedPmrAllocator<double>{mr}),
-      block_inputs_(mr), block_outputs_(mr), oversampled_inputs_(mr), oversampled_outputs_(mr) {}
+      y_ranges_(mr), pi_ranges_(mr), po_ranges_(mr), block_inputs_(mr), block_outputs_(mr), oversampled_inputs_(mr),
+      oversampled_outputs_(mr) {}
 
 Network& Network::add_connection(Locatable a, Spring spring) {
     connections_.push_back({.a = resolve(a), .b = std::nullopt, .spring = spring.sanitized()});
@@ -600,7 +586,14 @@ void Network::tick_internal(std::span<const double> inputs, std::span<double> ou
     // 1 - External force vector @f$ \mathbf{f}_{e}^{n} = P_{i} f_e^{n} @f$
     const std::size_t num_inputs = std::min(inputs_.size(), inputs.size());
 
-    project_columns(n, num_inputs, inputs, [this](std::size_t c) { return pi(c); }, fe);
+    project_columns(
+        n, num_inputs, inputs,
+        [this](std::size_t c) noexcept {
+            const auto [start, count] = pi_ranges_[c];
+
+            return std::tuple{pi(c), start, count};
+        },
+        fe);
 
     // 2 - Connection displacements @f$ eta^{n} = Y^{T} q^{n} @f$
     // 3 - Nonlinear potential phi_n and gradient g_n = dphi_n / sqrt(2 * phi_n)
@@ -609,7 +602,8 @@ void Network::tick_internal(std::span<const double> inputs, std::span<double> ou
     bool any_spring_active = false;
 
     for (std::size_t i = 0; i < num_connections; ++i) {
-        const double eta = simd::dot(n, y(i), q);
+        const auto [start, count] = y_ranges_[i];
+        const double eta = (count > 0) ? simd::dot(count, y(i) + start, q + start) : 0.0;
         const double penetration = std::abs(eta) - beta_[i];
 
         if (penetration <= 0.0) {
@@ -653,11 +647,7 @@ void Network::tick_internal(std::span<const double> inputs, std::span<double> ou
     }
 
     // 5 - Read out outputs @f$ P_{o} \delta_{k+} q^{n} @f$
-    const std::size_t no = std::min(outputs_.size(), outputs.size());
-
-    for (std::size_t i = 0; i < no; ++i) {
-        outputs[i] = simd::dot(n, po(i), vq);
-    }
+    read_outputs(vq, outputs);
 }
 
 void Network::tick_oversampled(std::span<const double> inputs, std::span<double> outputs) noexcept {
@@ -809,8 +799,11 @@ void Network::build_matrices() {
                    node);
     };
 
-    auto build_channels = [&](const auto& channels, auto& v) {
+    auto build_channels = [&](const auto& channels, auto& v, auto& ranges) {
         v.assign(channels.size() * padded_modes_, 0.0);
+
+        ranges.clear();
+        ranges.reserve(channels.size());
 
         double* slice = v.data();
 
@@ -824,6 +817,8 @@ void Network::build_matrices() {
                 slice[start + i] = port.gain * chi[i];
             }
 
+            ranges.push_back(align_slice_range(start, end));
+
             slice += padded_modes_;
         }
     };
@@ -831,6 +826,8 @@ void Network::build_matrices() {
     const std::size_t num_connections = connections_.size();
 
     y_.assign(num_connections * padded_modes_, 0.0);
+    y_ranges_.clear();
+    y_ranges_.reserve(num_connections);
 
     for (auto* vector : {&k_, &kn_, &gamma_, &beta_, &g_}) {
         vector->clear();
@@ -844,6 +841,9 @@ void Network::build_matrices() {
 
         evaluate_chi(connection.a, {yp + sa, ea - sa});
 
+        std::size_t raw_start = sa;
+        std::size_t raw_end = ea;
+
         if (connection.b) {
             const auto [sb, eb] = offsets_[node_idx(*connection.b)];
             const std::size_t nb = eb - sb;
@@ -853,7 +853,12 @@ void Network::build_matrices() {
             for (std::size_t i = 0; i < nb; ++i) {
                 yp[sb + i] -= chi[i];
             }
+
+            raw_start = std::min(raw_start, sb);
+            raw_end = std::max(raw_end, eb);
         }
+
+        y_ranges_.push_back(align_slice_range(raw_start, raw_end));
 
         k_.push_back(connection.spring.K);
         kn_.push_back(connection.spring.K / (connection.spring.gamma + 1.0));
@@ -864,8 +869,8 @@ void Network::build_matrices() {
         yp += padded_modes_;
     }
 
-    build_channels(inputs_, pi_);
-    build_channels(outputs_, po_);
+    build_channels(inputs_, pi_, pi_ranges_);
+    build_channels(outputs_, po_, po_ranges_);
 }
 
 void Network::reset_state() noexcept {
@@ -893,7 +898,14 @@ void Network::sav_advance() noexcept {
     double* __restrict d = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::D));
     const double* __restrict fe = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::Fe));
 
-    project_columns(n, connections_.size(), g_, [this](std::size_t c) { return y(c); }, v);
+    project_columns(
+        n, connections_.size(), g_,
+        [this](std::size_t c) noexcept {
+            const auto [start, count] = y_ranges_[c];
+
+            return std::tuple{y(c), start, count};
+        },
+        v);
 
     // Pass 1: Compute a = mp1 * v while accumulating <v, qm1> and <v, a>
     double v_dot_qm1 = 0.0;
@@ -962,6 +974,96 @@ void Network::linear_advance() noexcept {
         qm1[m] = qc;
         q[m] = qn;
         vq[m] = (qn - qc) * sr;
+    }
+}
+
+void Network::read_outputs(const double* __restrict vq, std::span<double> outputs) const noexcept {
+    const std::size_t no = std::min(outputs_.size(), outputs.size());
+    std::size_t i = 0;
+
+    for (; i + 4 <= no; i += 4) {
+        std::size_t s_start = padded_modes_;
+        std::size_t s_end = 0;
+
+        for (std::size_t k = 0; k < 4; ++k) {
+            const auto r = po_ranges_[i + k];
+
+            if (r.count > 0) {
+                s_start = std::min(s_start, r.start);
+                s_end = std::max(s_end, r.start + r.count);
+            }
+        }
+
+        if (s_start >= s_end) {
+            outputs[i] = 0.0;
+            outputs[i + 1] = 0.0;
+            outputs[i + 2] = 0.0;
+            outputs[i + 3] = 0.0;
+
+            continue;
+        }
+
+        const double* __restrict p0 = std::assume_aligned<kSimdAlignment>(po(i) + s_start);
+        const double* __restrict p1 = std::assume_aligned<kSimdAlignment>(po(i + 1) + s_start);
+        const double* __restrict p2 = std::assume_aligned<kSimdAlignment>(po(i + 2) + s_start);
+        const double* __restrict p3 = std::assume_aligned<kSimdAlignment>(po(i + 3) + s_start);
+        const double* __restrict vq_s = std::assume_aligned<kSimdAlignment>(vq + s_start);
+
+        double s0 = 0.0;
+        double s1 = 0.0;
+        double s2 = 0.0;
+        double s3 = 0.0;
+
+        for (std::size_t m = 0; m < (s_end - s_start); ++m) {
+            const double vm = vq_s[m];
+
+            s0 += p0[m] * vm;
+            s1 += p1[m] * vm;
+            s2 += p2[m] * vm;
+            s3 += p3[m] * vm;
+        }
+
+        outputs[i] = s0;
+        outputs[i + 1] = s1;
+        outputs[i + 2] = s2;
+        outputs[i + 3] = s3;
+    }
+
+    if (i + 2 <= no) {
+        const auto r0 = po_ranges_[i];
+        const auto r1 = po_ranges_[i + 1];
+        const std::size_t s_start = std::min(r0.start, r1.start);
+        const std::size_t s_end = std::max(r0.start + r0.count, r1.start + r1.count);
+
+        if (s_start < s_end) {
+            const double* __restrict p0 = std::assume_aligned<kSimdAlignment>(po(i) + s_start);
+            const double* __restrict p1 = std::assume_aligned<kSimdAlignment>(po(i + 1) + s_start);
+            const double* __restrict vq_s = std::assume_aligned<kSimdAlignment>(vq + s_start);
+
+            double s0 = 0.0;
+            double s1 = 0.0;
+
+            for (std::size_t m = 0; m < (s_end - s_start); ++m) {
+                const double vm = vq_s[m];
+
+                s0 += p0[m] * vm;
+                s1 += p1[m] * vm;
+            }
+
+            outputs[i] = s0;
+            outputs[i + 1] = s1;
+        } else {
+            outputs[i] = 0.0;
+            outputs[i + 1] = 0.0;
+        }
+
+        i += 2;
+    }
+
+    if (i < no) {
+        const auto [start, count] = po_ranges_[i];
+
+        outputs[i] = (count > 0) ? simd::dot(count, po(i) + start, vq + start) : 0.0;
     }
 }
 

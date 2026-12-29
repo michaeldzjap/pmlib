@@ -22,7 +22,7 @@ Checks: >
   -readability-uppercase-literal-suffix
 
 WarningsAsErrors: '*'
-HeaderFilterRegex: '^(core|hosts|tests)/.*\.(h|hpp)$'
+HeaderFilterRegex: '.*/core/.*'
 
 CheckOptions:
   - key: readability-identifier-naming.PrivateMemberSuffix

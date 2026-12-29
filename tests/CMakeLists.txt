@@ -12,36 +12,29 @@ add_executable(pmlib_tests
     test_resamplers.cpp
     test_network.cpp
     test_sc_ugen.cpp
-    ../hosts/supercollider/PMLibUGens.cpp
+    "${PROJECT_SOURCE_DIR}/hosts/supercollider/PMLibUGens.cpp"
 )
 
-if(PMLIB_CLANG_TIDY_CMD)
-    set_target_properties(pmlib_tests PROPERTIES CXX_CLANG_TIDY "${PMLIB_CLANG_TIDY_CMD}")
+if(NOT MSVC)
+    set_source_files_properties(
+        "${PROJECT_SOURCE_DIR}/hosts/supercollider/PMLibUGens.cpp"
+        PROPERTIES COMPILE_OPTIONS "-Wno-unused-parameter"
+    )
 endif()
 
 target_include_directories(pmlib_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/mocks"
-    "${CMAKE_SOURCE_DIR}/hosts/supercollider"
+    "${PROJECT_SOURCE_DIR}/hosts/supercollider"
 )
-
-target_compile_features(pmlib_tests PRIVATE cxx_std_23)
 
 target_link_libraries(pmlib_tests PRIVATE
     pmlib::core
     Catch2::Catch2WithMain
 )
+pmlib_configure_target(pmlib_tests)
 
-set_target_properties(pmlib_tests PROPERTIES
-    COMPILE_WARNING_AS_ERROR ON
-)
-
-if(MSVC)
-    target_compile_options(pmlib_tests PRIVATE /W4 /EHsc)
-else()
-    target_compile_options(pmlib_tests PRIVATE -Wall -Wextra -Wpedantic)
-    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        target_compile_options(pmlib_tests PRIVATE -Wno-c2y-extensions)
-    endif()
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    target_compile_options(pmlib_tests PRIVATE -Wno-c2y-extensions)
 endif()
 
 list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)

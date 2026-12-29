@@ -1,4 +1,5 @@
 InheritParentConfig: true
+HeaderFilterRegex: '.*/(core|hosts/supercollider)/.*'
 
 Checks: >
   -cppcoreguidelines-avoid-non-const-global-variables,

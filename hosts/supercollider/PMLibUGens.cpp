@@ -60,6 +60,54 @@ template <auto Param> [[nodiscard]] auto read_args(const SCUnit& unit, std::size
 
 namespace pmlib_ugens {
 
+void* SCWorldMemoryResource::do_allocate(std::size_t bytes, std::size_t alignment) {
+    if (alignment <= alignof(std::max_align_t)) {
+        void* raw = RTAlloc(world_, bytes);
+
+        if (raw == nullptr) {
+            throw std::bad_alloc();
+        }
+
+        return raw;
+    }
+
+    const std::size_t total = bytes + alignment + sizeof(void*);
+    void* raw = RTAlloc(world_, total);
+
+    if (raw == nullptr) {
+        throw std::bad_alloc();
+    }
+
+    std::size_t space = total - sizeof(void*);
+    void* alignedPtr = static_cast<std::byte*>(raw) + sizeof(void*);
+
+    if (std::align(alignment, bytes, alignedPtr, space) == nullptr) {
+        RTFree(world_, raw);
+
+        throw std::bad_alloc();
+    }
+
+    static_cast<void**>(alignedPtr)[-1] = raw;
+
+    return alignedPtr;
+}
+
+void SCWorldMemoryResource::do_deallocate(void* p, std::size_t /* bytes */, std::size_t alignment) noexcept {
+    if (p == nullptr) {
+        return;
+    }
+
+    if (alignment <= alignof(std::max_align_t)) {
+        RTFree(world_, p);
+
+        return;
+    }
+
+    void* raw = static_cast<void**>(p)[-1];
+
+    RTFree(world_, raw);
+}
+
 Network::Network() noexcept
     : mr_(mWorld), network_(static_cast<double>(in0(1)), sampleRate(), to_integral<int>(in0(0), 1, 32, 1), &mr_),
       specs_(&mr_) {
@@ -108,7 +156,7 @@ void Network::next(int inNumSamples) noexcept {
 bool Network::parse_bytecode(std::size_t bytecodeSize) {
     const std::size_t end = kHeaderSize + bytecodeSize;
 
-    if (end > static_cast<std::size_t>(numInputs())) {
+    if (std::cmp_greater(end, numInputs())) {
         return false;
     }
 

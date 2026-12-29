@@ -11,9 +11,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint:
-    name: Lint
+    name: Format Check & Lint
     runs-on: ubuntu-26.04
     steps:
       - name: Checkout repository
@@ -21,23 +25,28 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install clang-tidy & Ninja
-        run: sudo apt-get update && sudo apt-get install -y clang-tidy ninja-build
+      - name: Install clang-tidy, clang-format & Ninja
+        run: >
+          sudo apt-get update &&
+          sudo apt-get install -y --no-install-recommends
+          clang-tidy
+          clang-format
+          ninja-build
 
       - name: Cache FetchContent dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: build/lint/_deps
-          key: ${{ runner.os }}-lint-catch2-v3.16.1
+          path: build/ci/_deps
+          key: ${{ runner.os }}-ci-catch2-v3.16.1
 
-      - name: Configure CMake (lint preset)
-        run: cmake --preset lint
+      - name: Configure CMake (ci preset)
+        run: cmake --preset ci
 
       - name: Check Format
-        run: cmake --build --preset format-check
+        run: cmake --build --preset ci-format-check
 
       - name: Build & Lint
-        run: cmake --build --preset lint --parallel
+        run: cmake --build --preset ci-build --parallel
 
   test:
     name: ${{ matrix.name }}
@@ -96,16 +105,19 @@ jobs:
   supercollider:
     name: SuperCollider UGen & sclang Tests
     runs-on: ubuntu-26.04
+    env:
+      SC_PATH: /tmp/supercollider
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install SuperCollider & headless audio / X11 tools
+      - name: Install SuperCollider, Ninja & headless audio / X11 tools
         run: >
           sudo apt-get update &&
           sudo apt-get install -y --no-install-recommends
+          ninja-build
           supercollider-language
           supercollider-server
           xvfb
@@ -114,22 +126,18 @@ jobs:
       - name: Fetch SuperCollider plugin headers
         run: >
           git clone --depth 1 --branch Version-3.13.0
-          https://github.com/supercollider/supercollider /tmp/supercollider
+          https://github.com/supercollider/supercollider "$SC_PATH"
 
-      - name: Configure CMake
+      - name: Configure CMake (supercollider preset)
         run: >
-          cmake -B build
-          -DCMAKE_BUILD_TYPE=Release
-          -DPMLIB_BUILD_TESTS=OFF
-          -DPMLIB_BUILD_SUPERCOLLIDER=ON
+          cmake --preset supercollider
           -DPMLIB_NATIVE_ARCH=OFF
-          -DSC_PATH=/tmp/supercollider
           -DCMAKE_INSTALL_PREFIX=/usr/share/SuperCollider/Extensions
 
       - name: Build & Install UGen
         run: >
-          cmake --build build --parallel &&
-          sudo cmake --install build
+          cmake --build --preset supercollider --parallel &&
+          sudo cmake --install build/supercollider
 
       - name: Run headless sclang unit tests
         env:

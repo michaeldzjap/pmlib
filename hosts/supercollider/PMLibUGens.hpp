@@ -8,13 +8,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <memory_resource>
 #include <new>
+#include <stdexcept>
 #include <utility>
 #include <variant>
 #include <vector>
-
-extern InterfaceTable* ft;
 
 namespace pmlib_ugens {
 
@@ -25,60 +25,20 @@ public:
 protected:
     static constexpr std::size_t kSCNativeAlign = 16;
 
-    void* do_allocate(std::size_t bytes, std::size_t alignment) override {
-        if (alignment <= kSCNativeAlign) {
-            void* raw = RTAlloc(world_, bytes);
+    void* do_allocate(std::size_t bytes, std::size_t alignment) override;
+    void do_deallocate(void* p, std::size_t bytes, std::size_t alignment) noexcept override;
 
-            if (! raw) throw std::bad_alloc();
+    [[nodiscard]] bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
+        const auto* rhs = dynamic_cast<const SCWorldMemoryResource*>(&other);
 
-            return raw;
-        }
-
-        if (! std::has_single_bit(alignment) ||
-            bytes > std::numeric_limits<std::size_t>::max() - alignment - sizeof(void*)) {
-            throw std::bad_array_new_length();
-        }
-
-        const std::size_t total = bytes + alignment + sizeof(void*);
-        void* raw = RTAlloc(world_, total);
-
-        if (! raw) throw std::bad_alloc();
-
-        const std::uintptr_t addr = reinterpret_cast<std::uintptr_t>(raw) + sizeof(void*);
-        const std::uintptr_t aligned = (addr + (alignment - 1)) & ~(alignment - 1);
-
-        reinterpret_cast<void**>(aligned)[-1] = raw;
-
-        return reinterpret_cast<void*>(aligned);
-    }
-
-    void do_deallocate(void* p, std::size_t /* bytes */, std::size_t alignment) noexcept override {
-        if (! p) return;
-
-        if (alignment <= kSCNativeAlign) {
-            RTFree(world_, p);
-
-            return;
-        }
-
-        void* raw = reinterpret_cast<void**>(p)[-1];
-
-        RTFree(world_, raw);
-    }
-
-    bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
-        if (const auto* sc = dynamic_cast<const SCWorldMemoryResource*>(&other)) {
-            return world_ == sc->world_;
-        }
-
-        return false;
+        return rhs != nullptr && rhs->world_ == world_;
     }
 
 private:
     World* world_;
 };
 
-enum class Opcode : int {
+enum class Opcode : std::uint8_t {
     Specification1D = 1, // [1, maxModes, gamma, kappa, sigma0, sigma1, mass]
     Specification2D,     // [2, maxModes, gamma, kappa, sigma0, sigma1, mass, eps]
     Connection1D,        // [3, elem, x, K, gamma, beta]
@@ -109,7 +69,6 @@ inline constexpr int kMaxOpcode = std::to_underlying(Opcode::Output2D);
     case Opcode::Connection1D1D:
         return 7;
     case Opcode::Connection1D2D:
-        return 8;
     case Opcode::Connection2D1D:
         return 8;
     case Opcode::Connection2D2D:
@@ -124,7 +83,7 @@ inline constexpr int kMaxOpcode = std::to_underlying(Opcode::Output2D);
         return 4;
     }
 
-    throw "Unknown Opcode";
+    throw std::invalid_argument("Unknown Opcode");
 }
 
 [[nodiscard]] consteval std::size_t min_instruction_size() {

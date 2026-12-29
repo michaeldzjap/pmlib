@@ -15,16 +15,21 @@ function(add_sc_plugin target_name)
         PMLibUGens.cpp
     )
 
-    target_compile_features(${target_name} PRIVATE cxx_std_23)
-
     target_include_directories(${target_name} PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+    target_include_directories(${target_name} SYSTEM PRIVATE
         "${SC_PATH}/include/plugin_interface"
         "${SC_PATH}/include/common"
         "${SC_PATH}/common"
     )
 
     target_link_libraries(${target_name} PRIVATE pmlib::core)
+    pmlib_configure_target(${target_name})
+
+    if(NOT MSVC)
+        target_compile_options(${target_name} PRIVATE -Wno-unused-parameter)
+    endif()
 
     set_target_properties(${target_name} PROPERTIES PREFIX "")
     if(APPLE)
@@ -34,20 +39,18 @@ function(add_sc_plugin target_name)
     else()
         set_target_properties(${target_name} PROPERTIES SUFFIX ".so")
     endif()
-
-    if(MSVC)
-        target_compile_options(${target_name} PRIVATE /O2)
-    else()
-        target_compile_options(${target_name} PRIVATE -O3)
-    endif()
 endfunction()
 
 add_sc_plugin(PMLibUGens)
 
+if(NOT MSVC)
+    set_source_files_properties(PMLibUGens.cpp PROPERTIES COMPILE_OPTIONS "-Wno-unused-parameter")
+endif()
+
 if(SUPERNOVA)
     add_sc_plugin(PMLibUGens_supernova)
     target_compile_definitions(PMLibUGens_supernova PRIVATE NOVA_SIMD)
-    target_include_directories(PMLibUGens_supernova PRIVATE
+    target_include_directories(PMLibUGens_supernova SYSTEM PRIVATE
         "${SC_PATH}/external_libraries/nova-simd"
     )
 endif()

@@ -715,6 +715,11 @@ private:
         double gain{1.0};
     };
 
+    struct SliceRange {
+        std::size_t start{0};
+        std::size_t count{0};
+    };
+
     enum class StateSlice : std::uint8_t { C1 = 0, C2, Mp1, Mp2, Q, Qm1, Vq, V, A, D, Fe, NumStateSlices };
 
     [[nodiscard]] double* state_ptr(StateSlice slice) noexcept {
@@ -723,6 +728,18 @@ private:
 
     [[nodiscard]] const double* state_ptr(StateSlice slice) const noexcept {
         return std::assume_aligned<kSimdAlignment>(state_.data() + std::to_underlying(slice) * padded_modes_);
+    }
+
+    [[nodiscard]] static constexpr SliceRange align_slice_range(std::size_t raw_start, std::size_t raw_end) noexcept {
+        if (raw_start >= raw_end) {
+            return SliceRange{.start = 0, .count = 0};
+        }
+
+        constexpr std::size_t width = kSimdAlignment / sizeof(double);
+        const std::size_t aligned_start = (raw_start / width) * width;
+        const std::size_t aligned_end = ((raw_end + width - 1) / width) * width;
+
+        return SliceRange{.start = aligned_start, .count = aligned_end - aligned_start};
     }
 
     [[nodiscard]] double* y(std::size_t i) noexcept {
@@ -776,6 +793,7 @@ private:
     void tick_oversampled(std::span<const double> inputs, std::span<double> outputs) noexcept;
     void sav_advance() noexcept;
     void linear_advance() noexcept;
+    void read_outputs(const double* __restrict vq, std::span<double> outputs) const noexcept;
 
     template <std::floating_point Sample>
     void process_impl(std::span<const Sample* const> inputs, std::span<Sample* const> outputs,
@@ -814,6 +832,10 @@ private:
                                // @f$ N_i @f$ stacked columns
     AlignedVector<double> po_; // The @f$ N_o \times M @f$ output projection matrix @f$ P_o @f$, arranged as a vector of
                                // @f$ N_o @f$ stacked columns
+
+    std::pmr::vector<SliceRange> y_ranges_;
+    std::pmr::vector<SliceRange> pi_ranges_;
+    std::pmr::vector<SliceRange> po_ranges_;
 
     std::pmr::vector<double> block_inputs_;
     std::pmr::vector<double> block_outputs_;
