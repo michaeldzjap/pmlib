@@ -136,4 +136,18 @@ TEST_CASE("SC PMNetwork UGen outputs silence on malformed or truncated bytecode"
             REQUIRE(s == 0.0f);
         }
     }
+
+    SECTION("Network with zero connections") {
+        const std::vector<float> noConnections{
+            1.0f, 16.0f, 250.0f, 0.1f, 1.0f, 1e-5f, 0.01f, 9.0f, 0.0f, 0.2f, 1.0f, 11.0f, 0.0f, 0.8f, 1.0f,
+        };
+        UGenHarness h(1, 1e-3f, noConnections, 1, 1, 32);
+
+        h.inputStorage[4 + noConnections.size()][0] = 1.0f;
+        h.unit->next(32);
+
+        for (float s : h.outputStorage[0]) {
+            REQUIRE(s == 0.0f);
+        }
+    }
 }

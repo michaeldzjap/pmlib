@@ -63,12 +63,17 @@ TestPMNetwork : UnitTest {
     test_ugenGraphValidation {
         var s1 = PMResonator1D.new;
         var emptyDef = PMNetworkDef.new;
+        var noConnDef = PMNetworkDef.new
+            .addInput(s1.at(0.2))
+            .addOutput(s1.at(0.8));
         var def = PMNetworkDef.new
+            .addConnection(s1.at(0.5))
             .addInput(s1.at(0.2))
             .addOutput(s1.at(0.8));
 
         this.assertException({ PMNetwork.ar(\notADef) }, Error, "Non-PMNetworkDef throws");
         this.assertException({ PMNetwork.ar(emptyDef) }, Error, "Empty PMNetworkDef throws");
+        this.assertException({ PMNetwork.ar(noConnDef) }, Error, "PMNetworkDef with no connections throws");
         this.assertException({ PMNetwork.ar(def, []) }, Error, "Mismatched input count throws");
         this.assertException({
             SynthDef(\badRate, {

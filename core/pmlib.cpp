@@ -500,7 +500,7 @@ Network& Network::add_output(Locatable locatable, double gain) {
 Status Network::finalize() {
     spec_map_.clear();
 
-    if (elements_.empty()) {
+    if (elements_.empty() || connections_.empty()) {
         return Status::InvalidSpecification;
     }
 
@@ -896,7 +896,6 @@ void Network::sav_advance() noexcept {
     double* __restrict vq = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::Vq));
     double* __restrict v = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::V));
     double* __restrict a = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::A));
-    double* __restrict d = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::D));
     const double* __restrict fe = std::assume_aligned<kSimdAlignment>(state_ptr(StateSlice::Fe));
 
     project_columns(
@@ -919,7 +918,6 @@ void Network::sav_advance() noexcept {
         const double d0m = c1[m] * q[m] + c2[m] * qm1[m] + mp2[m] * fe[m];
 
         a[m] = am;
-        d[m] = d0m;
         v_dot_qm1 += vm * qm1[m];
         v_dot_a += vm * am;
         v_dot_d0 += vm * d0m;
@@ -930,15 +928,16 @@ void Network::sav_advance() noexcept {
     const double ba = kh * v_dot_a;
     const double bd = kh * (v_dot_d0 - sck * v_dot_a);
     const double ss = bd / (1.0 + ba);
-    const double a_scale = sck + ss;
+    const double asc = sck + ss;
 
     // Pass 2: Finalize qn = d0 - (sc * dt + ss) * a, update modal state, and accumulate <v, qn - qp>
     double v_dot_dq = 0.0;
 
     for (std::size_t m = 0; m < n; ++m) {
-        const double qn = d[m] - a_scale * a[m];
         const double qc = q[m];
         const double qp = qm1[m];
+        const double d0m = c1[m] * qc + c2[m] * qp + mp2[m] * fe[m];
+        const double qn = d0m - asc * a[m];
 
         vq[m] = (qn - qc) * sr;
         qm1[m] = qc;

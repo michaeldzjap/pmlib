@@ -12,15 +12,23 @@
 using Catch::Matchers::WithinAbs;
 
 TEST_CASE("Network finalize validation errors", "[network][lifecycle]") {
-    pmlib::Network emptyNet;
+    pmlib::Network emptyNetwork;
 
-    REQUIRE(emptyNet.finalize() == pmlib::Status::InvalidSpecification);
+    REQUIRE(emptyNetwork.finalize() == pmlib::Status::InvalidSpecification);
+
+    // Network with resonators and ports but zero connections is invalid
+    pmlib::Specification1D validSpec{.gamma = 220.0, .kappa = 0.05, .max_modes = 16};
+    pmlib::Network unconnectedNetwork{1e-3, 44100.0, 1};
+
+    unconnectedNetwork.add_input(validSpec.at(0.2)).add_output(validSpec.at(0.8));
+
+    REQUIRE(unconnectedNetwork.finalize() == pmlib::Status::InvalidSpecification);
 
     // Resonator whose fundamental frequency exceeds Nyquist produces zero valid modes
     pmlib::Specification1D ultraHighFreq{.gamma = 1e8, .kappa = 0.0, .max_modes = 8};
     pmlib::Network noModesNet{1e-3, 44100.0, 1};
 
-    noModesNet.add_output(ultraHighFreq.at(0.5));
+    noModesNet.add_connection(ultraHighFreq.at(0.5), pmlib::Spring{}).add_output(ultraHighFreq.at(0.5));
 
     REQUIRE(noModesNet.finalize() == pmlib::Status::NoValidModes);
 }

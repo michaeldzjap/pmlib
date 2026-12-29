@@ -720,7 +720,7 @@ private:
         std::size_t count{0};
     };
 
-    enum class StateSlice : std::uint8_t { C1 = 0, C2, Mp1, Mp2, Q, Qm1, Vq, V, A, D, Fe, NumStateSlices };
+    enum class StateSlice : std::uint8_t { C1 = 0, C2, Mp1, Mp2, Q, Qm1, Vq, V, A, Fe, NumStateSlices };
 
     [[nodiscard]] double* state_ptr(StateSlice slice) noexcept {
         return std::assume_aligned<kSimdAlignment>(state_.data() + std::to_underlying(slice) * padded_modes_);

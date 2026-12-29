@@ -355,6 +355,10 @@ PMNetwork : MultiOutUGen {
             Error("PMNetwork: PMNetworkDef has no resonators or connections.").throw;
         };
 
+        (def.numConnections == 0).if {
+            Error("PMNetwork: PMNetworkDef must have at least one connection.").throw;
+        };
+
         inArray = inputs.asArray.flat;
 
         (inArray.size != def.numInputs).if {
