@@ -883,6 +883,7 @@ void Network::reset_state() noexcept {
 
 void Network::sav_advance() noexcept {
     const std::size_t n = padded_modes_;
+    const double k = oversampled_rate_.time_step;
     const double kh = oversampled_rate_.time_step_half;
     const double sr = oversampled_rate_.value;
 
@@ -907,41 +908,35 @@ void Network::sav_advance() noexcept {
         },
         v);
 
-    // Pass 1: Compute a = mp1 * v while accumulating <v, qm1> and <v, a>
+    // Pass 1: Compute a = mp1 * v and unconstrained d0 while accumulating <v, qm1>, <v, a>, and <v, d0>
     double v_dot_qm1 = 0.0;
     double v_dot_a = 0.0;
+    double v_dot_d0 = 0.0;
 
     for (std::size_t m = 0; m < n; ++m) {
         const double vm = v[m];
         const double am = mp1[m] * vm;
+        const double d0m = c1[m] * q[m] + c2[m] * qm1[m] + mp2[m] * fe[m];
 
         a[m] = am;
+        d[m] = d0m;
         v_dot_qm1 += vm * qm1[m];
         v_dot_a += vm * am;
+        v_dot_d0 += vm * d0m;
     }
 
     const double sc = psi_ - 0.25 * v_dot_qm1;
+    const double sck = sc * k;
     const double ba = kh * v_dot_a;
-
-    // Pass 2: Compute unconstrained d[m] while accumulating <v, d>
-    double v_dot_d = 0.0;
-
-    for (std::size_t m = 0; m < n; ++m) {
-        const double vm = v[m];
-        const double dm = c1[m] * q[m] + c2[m] * qm1[m] + mp2[m] * (fe[m] - sc * vm);
-
-        d[m] = dm;
-        v_dot_d += vm * dm;
-    }
-
-    const double bd = kh * v_dot_d;
+    const double bd = kh * (v_dot_d0 - sck * v_dot_a);
     const double ss = bd / (1.0 + ba);
+    const double a_scale = sck + ss;
 
-    // Pass 3: Update modal state and accumulate <v, qn - qp> for psi_
+    // Pass 2: Finalize qn = d0 - (sc * dt + ss) * a, update modal state, and accumulate <v, qn - qp>
     double v_dot_dq = 0.0;
 
     for (std::size_t m = 0; m < n; ++m) {
-        const double qn = d[m] - ss * a[m];
+        const double qn = d[m] - a_scale * a[m];
         const double qc = q[m];
         const double qp = qm1[m];
 

@@ -96,6 +96,11 @@
       "configurePreset": "supercollider"
     },
     {
+      "name": "supercollider-install",
+      "configurePreset": "supercollider",
+      "targets": ["install"]
+    },
+    {
       "name": "lint",
       "configurePreset": "lint"
     },
@@ -161,6 +166,15 @@
         { "type": "configure", "name": "release" },
         { "type": "build", "name": "release" },
         { "type": "test", "name": "release" }
+      ]
+    },
+    {
+      "name": "supercollider",
+      "displayName": "Configure, Build & Install SuperCollider UGen",
+      "steps": [
+        { "type": "configure", "name": "supercollider" },
+        { "type": "build", "name": "supercollider" },
+        { "type": "build", "name": "supercollider-install" }
       ]
     },
     {
