@@ -1,0 +1,22 @@
+extends:
+  - '@commitlint/config-conventional'
+
+rules:
+  type-enum:
+    - 2
+    - always
+    - - feat
+      - fix
+      - perf
+      - docs
+      - test
+      - ci
+      - build
+      - refactor
+      - chore
+  scope-case:
+    - 2
+    - always
+    - lower-case
+  subject-case:
+    - 0
