@@ -44,7 +44,7 @@ endfunction()
 add_sc_plugin(PMLibUGens)
 
 if(NOT MSVC)
-    set_source_files_properties(PMLibUGens.cpp PROPERTIES COMPILE_OPTIONS "-Wno-unused-parameter")
+    set_source_files_properties(PMLibUGens.cpp PROPERTIES COMPILE_OPTIONS "-Wno-unused-parameter;-Wno-uninitialized")
 endif()
 
 if(SUPERNOVA)
