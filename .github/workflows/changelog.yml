@@ -30,9 +30,12 @@ jobs:
           config: cliff.toml
           args: --verbose --output CHANGELOG.md
 
-      - name: Configure Git remote credentials
+      - name: Configure ephemeral Git auth header
         run: |
-          git remote set-url origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com{{ github.repository }}.git"
+          basic_auth=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w 0)
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $basic_auth"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Commit updated CHANGELOG.md
         uses: stefanzweifel/git-auto-commit-action@ba8f12b1ba51822476f48735ae8e6308bd9f8be6 # v7.3.1
@@ -40,10 +43,11 @@ jobs:
           commit_message: "chore(release): update CHANGELOG.md"
           file_pattern: CHANGELOG.md
           branch: main
-      - name: Clear Git remote credentials
+
+      - name: Clear ephemeral Git auth header
         if: always()
         run: |
-          git remote set-url origin "https://github.com{{ github.repository }}.git"
+          git config --local --unset-all http.https://github.com/.extraheader || true
 
   commitlint:
     name: Conventional Commits
@@ -57,3 +61,5 @@ jobs:
 
       - name: Validate commit messages
         uses: wagoid/commitlint-github-action@b948419dd99f3fd78a6548d48f94e3df7f6bf3ed # v6.2.1
+        with:
+          commitDepth: 1

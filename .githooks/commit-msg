@@ -1,0 +1,8 @@
+#!/bin/sh
+msg=$(head -n 1 "$1")
+if ! printf '%s\n' "$msg" | grep -Eq '^(feat|fix|perf|docs|test|ci|build|refactor|chore)(\([a-z0-9_-]+\))?!?: .+'; then
+  echo "ERROR: Invalid commit message: '$msg'" >&2
+  echo "Expected: <type>(<scope>): <subject>" >&2
+  echo "Allowed types: feat, fix, perf, docs, test, ci, build, refactor, chore" >&2
+  exit 1
+fi
