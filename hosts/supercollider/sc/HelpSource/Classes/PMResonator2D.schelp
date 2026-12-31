@@ -4,53 +4,53 @@ categories:: UGens>PhysicalModels
 related:: Classes/PMResonator, Classes/PMResonator1D, Classes/PMLocatable2D, Classes/PMNetworkDef
 
 DESCRIPTION::
-code::PMResonator2D:: specifies a two-dimensional rectangular resonator (such as a membrane when code::kappa == 0:: or a Kirchhoff thin plate when code::kappa > 0::) with aspect ratio code::eps:: and simply supported boundaries [0.1.6].
+code::PMResonator2D:: specifies a two-dimensional rectangular resonator (such as a membrane when code::kappa == 0:: or a Kirchhoff thin plate when code::kappa > 0::) with aspect ratio code::eps:: and simply supported boundaries.
 
 CLASSMETHODS::
 
 METHOD:: new
-Create a new 2D resonator specification [0.1.6].
+Create a new 2D resonator specification.
 
 ARGUMENT:: gamma
-Wave speed parameter (non-negative) [0.1.6].
+Wave speed parameter (non-negative).
 
 ARGUMENT:: kappa
-Bending stiffness parameter (non-negative) [0.1.6].
+Bending stiffness parameter (non-negative).
 
 ARGUMENT:: sigma0
-Frequency-independent damping coefficient (non-negative) [0.1.6].
+Frequency-independent damping coefficient (non-negative).
 
 ARGUMENT:: sigma1
-Frequency-dependent damping coefficient (non-negative) [0.1.6].
+Frequency-dependent damping coefficient (non-negative).
 
 ARGUMENT:: mass
-Effective modal mass (strictly positive) [0.1.6].
+Dimensionless relative mass weight (strictly positive, default 1.0). Controls the inertial impedance ratio between coupled resonators.
 
 ARGUMENT:: eps
-Aspect ratio epsilon (strictly positive). A value of code::1.0:: represents a square domain [0.1.6].
+Aspect ratio epsilon (strictly positive). A value of code::1.0:: represents a square domain.
 
 ARGUMENT:: maxModes
-Maximum number of modes retained after sorting by modal frequency (strictly positive integer) [0.1.6].
+Maximum number of modes retained after sorting by modal frequency (strictly positive integer).
 
 INSTANCEMETHODS::
 
 METHOD:: eps
-Get or set the aspect ratio epsilon (strictly positive) [0.1.6].
+Get or set the aspect ratio epsilon (strictly positive).
 
 METHOD:: dimension
-Returns code::2:: [0.1.6].
+Returns code::2::.
 
 METHOD:: at
-Create a link::Classes/PMLocatable2D:: referencing a normalized 2D coordinate on the resonator [0.1.6].
+Create a link::Classes/PMLocatable2D:: referencing a normalized 2D coordinate on the resonator.
 
 ARGUMENT:: location
-A link::Classes/Point:: (code::x@y::) or 2-element link::Classes/Array:: (code::[x, y]::) with normalized coordinates between code::0.0:: and code::1.0:: [0.1.6].
+A link::Classes/Point:: (code::x@y::) or 2-element link::Classes/Array:: (code::[x, y]::) with normalized coordinates between code::0.0:: and code::1.0::.
 
 RETURNS::
-A link::Classes/PMLocatable2D:: instance [0.1.6].
+A link::Classes/PMLocatable2D:: instance.
 
 METHOD:: asBytecode
-Serialize the 2D specification into an 8-element bytecode array [0.1.6].
+Serialize the 2D specification into an 8-element bytecode array.
 
 EXAMPLES::
 

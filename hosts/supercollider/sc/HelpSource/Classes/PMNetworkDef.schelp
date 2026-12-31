@@ -52,7 +52,7 @@ METHOD:: addOutput
 Register an output port from which element velocity is read out.
 
 ARGUMENT:: locatable
-A link::Classes/PMLocatable1D::, or link::Classes/PMLocatable1D::.
+A link::Classes/PMLocatable1D::, or link::Classes/PMLocatable2D::.
 
 ARGUMENT:: gain
 The gain multiplier that will be applied to the output signal.
@@ -72,8 +72,8 @@ code::
 // Helper that compiles any client-side PMNetworkDef into a reusable SynthDef
 (
 ~makeNetworkSynthDef = { |name, def, oversample = 2|
-    SynthDef(name, { |out = 0, amp = 1.0, force = 12, excFreq = 1, gate = 1|
-        var exc = EnvGen.ar(Env.perc(0.0001, 0.0003), Impulse.kr(excFreq)) * force;
+    SynthDef(name, { |out = 0, amp = 1.0, excFreq = 1, gate = 1|
+        var exc = EnvGen.ar(Env.perc(0.0001, 0.0003), Impulse.kr(excFreq));
         var sig = PMNetwork.ar(def, exc ! def.numInputs, oversample: oversample);
         var env = EnvGen.kr(Env.asr(0.005, 1.0, 0.1), gate, doneAction: Done.freeSelf);
 
@@ -85,10 +85,10 @@ code::
 // 1. System of four connected strings
 (
 var strings = [
-    PMResonator1D(gamma: 50, kappa: 0.1, sigma0: 0.4, sigma1: 0.0002, mass: 0.015, maxModes: 200),
-    PMResonator1D(gamma: 80, kappa: 0.1, sigma0: 0.4, sigma1: 0.0002, mass: 0.008, maxModes: 200),
-    PMResonator1D(gamma: 120, kappa: 0.08, sigma0: 0.4, sigma1: 0.0004, mass: 0.004, maxModes: 200),
-    PMResonator1D(gamma: 200, kappa: 0.06, sigma0: 0.4, sigma1: 0.0006, mass: 0.002, maxModes: 200),
+    PMResonator1D(gamma: 50, kappa: 0.1, sigma0: 0.4, sigma1: 0.0002, mass: 1.5, maxModes: 200),
+    PMResonator1D(gamma: 80, kappa: 0.1, sigma0: 0.4, sigma1: 0.0002, mass: 0.8, maxModes: 200),
+    PMResonator1D(gamma: 120, kappa: 0.08, sigma0: 0.4, sigma1: 0.0004, mass: 0.4, maxModes: 200),
+    PMResonator1D(gamma: 200, kappa: 0.06, sigma0: 0.4, sigma1: 0.0006, mass: 0.2, maxModes: 200),
 ];
 var def = PMNetworkDef.new
     .addConnection(strings[0].at(0.19), strings[1].at(0.23), PMSpring(k: 45000, gamma: 1.8))
@@ -102,17 +102,17 @@ var def = PMNetworkDef.new
 ~makeNetworkSynthDef.(\strings, def, oversample: 2);
 )
 
-x = Synth(\strings, [\excFreq, 0.2, \force, 37]);
+x = Synth(\strings, [\excFreq, 0.2]);
 
 x.set(\gate, 0);
 
 // 2. System of two strings connected to a plate
 (
 var strings = [
-    PMResonator1D(gamma: 50, kappa: 0.1, sigma0: 0.4, sigma1: 0.0002, mass: 0.015, maxModes: 100),
-    PMResonator1D(gamma: 120, kappa: 0.08, sigma0: 0.4, sigma1: 0.0004, mass: 0.004, maxModes: 100),
+    PMResonator1D(gamma: 50, kappa: 0.1, sigma0: 0.4, sigma1: 0.0002, mass: 1.5, maxModes: 100),
+    PMResonator1D(gamma: 120, kappa: 0.08, sigma0: 0.4, sigma1: 0.0004, mass: 0.4, maxModes: 100),
 ];
-var plate = PMResonator2D(gamma: 0.0, kappa: 2.0, sigma0: 0.6, sigma1: 0.0004, mass: 0.08, eps: 1.4, maxModes: 900);
+var plate = PMResonator2D(gamma: 0.0, kappa: 2.0, sigma0: 0.6, sigma1: 0.0004, mass: 4.0, eps: 1.4, maxModes: 900);
 var def = PMNetworkDef.new
     .addConnection(strings[0].at(0.31), plate.at(0.12@0.34), PMSpring(k: 1000, gamma: 1.8))
     .addConnection(strings[0].at(0.93), plate.at(0.5@0.82), PMSpring(k: 2000, gamma: 1.1))
@@ -126,25 +126,8 @@ var def = PMNetworkDef.new
 ~makeNetworkSynthDef.(\pmStringPlate, def, oversample: 2);
 )
 
-x = Synth(\pmStringPlate, [\excFreq, 0.2, \force, 30]);
+x = Synth(\pmStringPlate, [\excFreq, 0.2]);
 
-x.set(\gate, 0);
-
-// 3. Unilateral snare/rattle effect using a contact gap (beta > 0)
-(
-var membrane = PMResonator2D(gamma: 165, kappa: 0.02, sigma0: 1.8, sigma1: 0.003, eps: 1.0, maxModes: 56);
-var rattleBar = PMResonator1D(gamma: 0, kappa: 4.5, sigma0: 3.5, sigma1: 0.01, mass: 0.002, maxModes: 24);
-var def = PMNetworkDef.new;
-
-// Rattle bar engages only when displacement exceeds beta = 0.0015
-def.addConnection(membrane.at(0.45@0.52), rattleBar.at(0.5), PMSpring(k: 12000, gamma: 1.3, beta: 0.0015));
-def.addInput(membrane.at(0.35@0.40), 1.0);
-def.addOutput(membrane.at(0.65@0.60), 0.5);
-
-~makeNetworkSynthDef.(\pmSnareRattle, def, oversample: 4);
-)
-
-x = Synth(\pmSnareRattle, [\excFreq, 2, \amp, 0.8]);
 x.set(\gate, 0);
 
 // 4. Inspecting compiled bytecode and port counts before building a SynthDef

@@ -486,13 +486,17 @@ void Network::update_connection(std::size_t idx, double K, double gamma, double 
 }
 
 Network& Network::add_input(Locatable locatable, double gain) {
-    inputs_.push_back({.target = resolve(locatable), .gain = detail::clamp(gain, -1e6, 1e6, 0.0)});
+    const double scaled = detail::clamp(gain, -1e6, 1e6, 0.0) * rate_.value * 0.5;
+
+    inputs_.push_back({.target = resolve(locatable), .gain = scaled});
 
     return *this;
 }
 
 Network& Network::add_output(Locatable locatable, double gain) {
-    outputs_.push_back({.target = resolve(locatable), .gain = detail::clamp(gain, -1e6, 1e6, 0.0)});
+    const double scaled = detail::clamp(gain, -1e6, 1e6, 0.0);
+
+    outputs_.push_back({.target = resolve(locatable), .gain = scaled});
 
     return *this;
 }

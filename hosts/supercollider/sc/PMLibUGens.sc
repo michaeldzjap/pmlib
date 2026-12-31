@@ -76,7 +76,7 @@ PMLocatable2D : PMLocatable {
 PMResonator : PMDimensionable {
     var <gamma, <kappa, <sigma0, <sigma1, <mass, maxModes;
 
-    *new { |gamma = 100.0, kappa = 0.1, sigma0 = 0.65, sigma1 = 0.005, mass = 0.01, maxModes = 150|
+    *new { |gamma = 100.0, kappa = 0.1, sigma0 = 0.65, sigma1 = 0.005, mass = 1.0, maxModes = 150|
         (this === PMResonator).if {
             ^this.subclassResponsibility(thisMethod);
         }
@@ -94,7 +94,7 @@ PMResonator : PMDimensionable {
     }
 
     gamma_ { |value|
-        (value < 0.0).if {
+        (value.isNumber and: { value < 0.0 }).if {
             Error("Gamma must be non-negative.").throw;
         };
 
@@ -102,7 +102,7 @@ PMResonator : PMDimensionable {
     }
 
     kappa_ { |value|
-        (value < 0.0).if {
+        (value.isNumber and: { value < 0.0 }).if {
             Error("Kappa must be non-negative.").throw;
         };
 
@@ -110,7 +110,7 @@ PMResonator : PMDimensionable {
     }
 
     sigma0_ { |value|
-        (value < 0.0).if {
+        (value.isNumber and: { value < 0.0 }).if {
             Error("Sigma0 must be non-negative.").throw;
         };
 
@@ -118,7 +118,7 @@ PMResonator : PMDimensionable {
     }
 
     sigma1_ { |value|
-        (value < 0.0).if {
+        (value.isNumber and: { value < 0.0 }).if {
             Error("Sigma1 must be non-negative.").throw;
         };
 
@@ -126,7 +126,7 @@ PMResonator : PMDimensionable {
     }
 
     mass_ { |value|
-        (value <= 0.0).if {
+        (value.isNumber and: { value <= 0.0 }).if {
             Error("M must be strictly positive.").throw;
         };
 
@@ -138,7 +138,7 @@ PMResonator : PMDimensionable {
     }
 
     maxModes_ { |value|
-        (value <= 0).if {
+        (value.isNumber and: { value <= 0 }).if {
             Error("Max modes must be strictly positive.").throw;
         };
 
@@ -182,7 +182,7 @@ PMResonator1D : PMResonator {
 PMResonator2D : PMResonator {
     var <eps;
 
-    *new { |gamma = 100.0, kappa = 0.1, sigma0 = 0.65, sigma1 = 0.005, mass = 0.01, eps = 1.0, maxModes = 150|
+    *new { |gamma = 100.0, kappa = 0.1, sigma0 = 0.65, sigma1 = 0.005, mass = 1.0, eps = 1.0, maxModes = 150|
         ^super.new(gamma, kappa, sigma0, sigma1, mass, maxModes).initEps(eps);
     }
 
@@ -191,7 +191,7 @@ PMResonator2D : PMResonator {
     }
 
     eps_ { |value|
-        (value <= 0.0).if {
+        (value.isNumber and: { value <= 0.0 }).if {
             Error("Aspect ratio epsilon must be strictly positive.").throw;
         };
 
@@ -214,7 +214,7 @@ PMResonator2D : PMResonator {
 PMSpring {
     var <k, <gamma, <beta;
 
-    *new { |k = 1000.0, gamma = 1.1, beta = 0.0|
+    *new { |k = 50000.0, gamma = 1.1, beta = 0.0|
         ^super.new.init(k, gamma, beta);
     }
 

@@ -186,9 +186,10 @@ struct Specification {
     double sigma1{3e-5};
 
     /**
-     * Total mass @f$ M = \rho A L @f$ in 1D, @f$ M = \rho H L_x L_y @f$ in 2D (@f$ \text{kg} @f$) of the resonator.
+     * Dimensionless relative mass weight @f$ M @f$ (default @f$ 1.0 @f$), controlling
+     * the inertial impedance ratio between coupled resonators.
      */
-    double mass{0.0023};
+    double mass{1.0};
 
     /**
      * Maximum number of modes to retain.
@@ -208,7 +209,7 @@ struct Specification {
             .kappa = kappa_clamped,
             .sigma0 = detail::clamp(sigma0, 0.0, 1e6, 1.0),
             .sigma1 = detail::clamp(sigma1, 0.0, 1e6, 1.0),
-            .mass = detail::clamp(mass, 1e-9, 1e6, 0.01),
+            .mass = detail::clamp(mass, 1e-9, 1e6, 1.0),
             .max_modes = std::clamp<std::size_t>(max_modes, 1, 100000),
         };
     }
@@ -222,7 +223,7 @@ struct Specification1D {
     double kappa{0.3};
     double sigma0{1.2};
     double sigma1{3e-5};
-    double mass{0.0023};
+    double mass{1.0};
     std::size_t max_modes{150};
 
     [[nodiscard]] explicit constexpr operator Specification() const noexcept {
@@ -261,7 +262,7 @@ struct Specification2D {
     double kappa{0.3};
     double sigma0{1.2};
     double sigma1{3e-5};
-    double mass{0.0023};
+    double mass{1.0};
     double eps{1.45};
     std::size_t max_modes{150};
 

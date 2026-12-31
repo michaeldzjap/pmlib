@@ -30,8 +30,8 @@ TestPMNetwork : UnitTest {
     }
 
     test_networkDefBytecodeAndControls {
-        var s1 = PMResonator1D(gamma: 220.0, kappa: 0.05, sigma0: 1.0, sigma1: 1e-5, mass: 0.01, maxModes: 32);
-        var p1 = PMResonator2D(gamma: 140.0, kappa: 0.4, sigma0: 1.2, sigma1: 2e-5, mass: 0.05, eps: 1.5, maxModes: 64);
+        var s1 = PMResonator1D(gamma: 220.0, kappa: 0.05, sigma0: 1.0, sigma1: 1e-5, mass: 1.0, maxModes: 32);
+        var p1 = PMResonator2D(gamma: 140.0, kappa: 0.4, sigma0: 1.2, sigma1: 2e-5, mass: 5.0, eps: 1.5, maxModes: 64);
         var spr = PMSpring(k: 5000.0, gamma: 1.5, beta: 0.001);
         var def = PMNetworkDef.new;
         var synthDef, controlsByName, bytecode;
@@ -52,9 +52,9 @@ TestPMNetwork : UnitTest {
 
         this.assertEquals(bytecode.size, 40, "Generates exact bytecode length");
         this.assertEquals(bytecode[0..1], [1, 32], "Spec1D header matches");
-        this.assertEquals(bytecode[6], 0.01, "Spec1D mass matches");
+        this.assertEquals(bytecode[6], 1.0, "Spec1D mass matches");
         this.assertEquals(bytecode[7..8], [2, 64], "Spec2D header matches");
-        this.assertEquals(bytecode[13..14], [0.05, 1.5], "Spec2D mass and eps match");
+        this.assertEquals(bytecode[13..14], [5.0, 1.5], "Spec2D mass and eps match");
         this.assertEquals(bytecode[15..20], [6, 0, 0.3, 1, 0.4, 0.6], "Connection 1D-2D header matches");
         this.assertEquals(bytecode[24..27], [4, 1, 0.1, 0.1], "Connection 2D ground header matches");
         this.assertEquals(bytecode[31..39], [9, 0, 0.15, 0.8, 12, 1, 0.7, 0.8, 1.0], "IO ports match");
@@ -117,8 +117,8 @@ TestPMNetwork : UnitTest {
     }
 
     test_serverImpulseResponse {
-        var s1 = PMResonator1D(gamma: 250.0, kappa: 0.1, sigma0: 1.5, sigma1: 1e-5, mass: 0.01, maxModes: 24);
-        var p1 = PMResonator2D(gamma: 160.0, kappa: 0.3, sigma0: 1.8, sigma1: 2e-5, mass: 0.04, eps: 1.3, maxModes: 32);
+        var s1 = PMResonator1D(gamma: 250.0, kappa: 0.1, sigma0: 1.5, sigma1: 1e-5, mass: 1.0, maxModes: 24);
+        var p1 = PMResonator2D(gamma: 160.0, kappa: 0.3, sigma0: 1.8, sigma1: 2e-5, mass: 4.0, eps: 1.3, maxModes: 32);
         var def = PMNetworkDef.new
             .addConnection(s1.at(0.35), p1.at(0.45 @ 0.55), PMSpring(k: 2e5, gamma: 1.8, beta: 0.0))
             .addInput(s1.at(0.15), 1.0)

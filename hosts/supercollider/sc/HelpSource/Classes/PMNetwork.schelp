@@ -68,33 +68,31 @@ code::
     var string = PMResonator1D(gamma: 220, kappa: 0.05, sigma0: 0.8, sigma1: 0.002, maxModes: 80);
     var plate = PMResonator2D(gamma: 140, kappa: 0.3, sigma0: 1.2, sigma1: 0.005, eps: 1.4, maxModes: 1200);
     var def = PMNetworkDef.new
-	.addConnection(string.at(0.35), plate.at(0.4@0.6), PMSpring(k: 4000, gamma: 1.4))
-	.addInput(string.at(0.15))
-	.addOutput(plate.at(0.3@0.2))
-	.addOutput(plate.at(0.7@0.8));
-    var exc = Impulse.ar(1, 0.99) * 250;
+    .addConnection(string.at(0.35), plate.at(0.4@0.6), PMSpring(k: 80000, gamma: 1.4))
+    .addInput(string.at(0.15))
+    .addOutput(plate.at(0.3@0.2))
+    .addOutput(plate.at(0.7@0.8));
 
-
-    PMNetwork.ar(def, exc, oversample: 2).tanh;
+    PMNetwork.ar(def, Impulse.ar(1, 0.99), oversample: 2).tanh;
 }.play;
 )
 
 // 2. Each synth plays a different note with randomized damping
 (
 var strings = [
-    PMResonator1D(gamma: 220, kappa: 1.0, sigma0: 0.6, sigma1: 0.0001, mass: 0.012, maxModes: 60),
-    PMResonator1D(gamma: 221.2, kappa: 1.0, sigma0: 0.6, sigma1: 0.0001, mass: 0.012, maxModes: 60),
+    PMResonator1D(gamma: 220, kappa: 1.0, sigma0: 0.6, sigma1: 0.0001, maxModes: 60),
+    PMResonator1D(gamma: 221.2, kappa: 1.0, sigma0: 0.6, sigma1: 0.0001, maxModes: 60),
 ];
 var def = PMNetworkDef.new
     .addConnection(strings[0].at(0.24), strings[1].at(0.29), PMSpring(k: 5000, gamma: 1.25, beta: 0.0))
-    .addInput(strings[0].at(0.16))
-    .addInput(strings[1].at(0.19))
-    .addOutput(strings[0].at(0.21))
-    .addOutput(strings[1].at(0.25));
+    .addInput(strings[0].at(0.16), 0.05)
+    .addInput(strings[1].at(0.19), 0.05)
+    .addOutput(strings[0].at(0.21), 0.5)
+    .addOutput(strings[1].at(0.25), 0.5);
 
-SynthDef(\pmStrings, { |out = 0, force = 6.0, gate = 1|
-    var exc = Trig1.ar(Impulse.ar(0), 0.00025) * force;
-    var sig = PMNetwork.ar(def, [exc, exc], oversample: 2);
+SynthDef(\pmStrings, { |out = 0, gate = 1|
+    var exc = Trig1.ar(Impulse.ar(0), 0.00025);
+    var sig = PMNetwork.ar(def, exc ! 2, oversample: 2);
     var env = EnvGen.kr(Env.asr(0.001, 1.0, 1.2), gate, doneAction: Done.freeSelf);
     Out.ar(out, (sig * env).tanh);
 }).add;
@@ -121,21 +119,20 @@ p.stop;
 // 3. Modulating connection spring parameters directly with control-rate LFOs
 (
 {
-    var string = PMResonator1D(gamma: 110, kappa: 0.08, sigma0: 0.5, sigma1: 0.0002, mass: 0.015, maxModes: 80);
-    var plate = PMResonator2D(gamma: 180, kappa: 0.25, sigma0: 0.9, sigma1: 0.001, mass: 0.04, eps: 1.3, maxModes: 1600);
+    var string = PMResonator1D(gamma: 110, kappa: 0.08, sigma0: 0.5, sigma1: 0.0002, maxModes: 80);
+    var plate = PMResonator2D(gamma: 180, kappa: 0.25, sigma0: 0.9, sigma1: 0.001, mass: 2.0, eps: 1.3, maxModes: 150);
     var spring = PMSpring(
-		k: LFNoise1.kr(0.35).exprange(2000, 60000),
-		gamma: 2.2,
-		beta: SinOsc.kr(0.2).range(0.0, 0.00012)
-	);
+        k: LFNoise1.kr(0.35).exprange(10000, 150000),
+        gamma: 1.4,
+        beta: SinOsc.kr(0.2).range(0.0, 0.0005)
+    );
     var def = PMNetworkDef.new
         .addConnection(string.at(0.23), plate.at(0.37@0.61), spring)
         .addInput(string.at(0.11))
         .addOutput(plate.at(0.2@0.85))
         .addOutput(plate.at(0.73@0.29));
-    var exc = Dust.ar(10) * 700;
 
-    PMNetwork.ar(def, [exc], oversample: 2).tanh;
+    PMNetwork.ar(def, [Dust.ar(10)], oversample: 2).tanh;
 }.play;
 )
 ::

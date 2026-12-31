@@ -39,7 +39,6 @@ TEST_CASE("Network lossless nonlinear SAV simulation stays bounded and finite", 
         .kappa = 0.05,
         .sigma0 = 0.0,
         .sigma1 = 0.0,
-        .mass = 0.005,
         .max_modes = 32,
     };
 
@@ -48,7 +47,6 @@ TEST_CASE("Network lossless nonlinear SAV simulation stays bounded and finite", 
         .kappa = 0.4,
         .sigma0 = 0.0,
         .sigma1 = 0.0,
-        .mass = 0.05,
         .eps = 1.3,
         .max_modes = 64,
     };
@@ -175,7 +173,7 @@ TEST_CASE("Network reset() and update_connection() alter and restore state deter
 
     // Engage a stiff nonlinear spring and verify response diverges from uncoupled baseline
     network.reset();
-    network.update_connection(0, 1e7, 2.0, 0.0);
+    network.update_connection(0, 1e6, 1.1, 0.0);
 
     const auto coupled = runImpulse();
 
