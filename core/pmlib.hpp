@@ -642,6 +642,22 @@ public:
     void update_connection(std::size_t idx, double K, double gamma, double beta) noexcept;
 
     /**
+     * @brief Update the normalized location of an input.
+     *
+     * @param idx The index of the input to update.
+     * @param locatable The locatable denoting the input.
+     */
+    void update_input(std::size_t idx, Locatable locatable) noexcept;
+
+    /**
+     * @brief Update the normalized location of an output.
+     *
+     * @param idx The index of the output to update.
+     * @param locatable The locatable denoting the output.
+     */
+    void update_output(std::size_t idx, Locatable locatable) noexcept;
+
+    /**
      * @brief Add an input.
      *
      * @param locatable The locatable denoting the input.
@@ -799,6 +815,8 @@ private:
     template <std::floating_point Sample>
     void process_impl(std::span<const Sample* const> inputs, std::span<Sample* const> outputs,
                       std::size_t num_frames) noexcept;
+
+    void update_port_slice(const ResolvedPort& port, double* slice, Locatable locatable) noexcept;
 
     double eps0_{1e-3};
     SampleRate rate_;

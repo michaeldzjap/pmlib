@@ -42,11 +42,11 @@ PMLocatable1D : PMLocatable {
     }
 
     location_ { |value|
-        value.isNumber.not.if {
-            Error("Location must be a number between 0.0 and 1.0.").throw;
+        (value.isNumber.not and: { value.isUGen.not }).if {
+            Error("Location must be a number or UGen between 0.0 and 1.0.").throw;
         };
 
-        location = value.clip(0.0, 1.0);
+        location = value.isNumber.if { value.clip(0.0, 1.0) } { value };
     }
 }
 
@@ -62,10 +62,13 @@ PMLocatable2D : PMLocatable {
     location_ { |value|
         var point = case
             { value.isKindOf(Point) } { value }
-            { value.isArray and: { value.size == 2 } and: { value.every(_.isNumber) } } { value.asPoint }
-            { Error("Location must be a Point or a 2-element Array of numbers between 0.0 and 1.0.").throw };
+            { value.isArray and: { value.size == 2 } and: { value.every { |v| v.isNumber or: { v.isUGen } } } } { value.asPoint }
+            { Error("Location must be a Point or a 2-element Array of numbers or UGens between 0.0 and 1.0.").throw };
 
-        location = point.x.clip(0.0, 1.0)@point.y.clip(0.0, 1.0);
+        location = Point(
+            point.x.isNumber.if { point.x.clip(0.0, 1.0) } { point.x },
+            point.y.isNumber.if { point.y.clip(0.0, 1.0) } { point.y }
+        );
     }
 
     dimension {
@@ -260,7 +263,7 @@ PMSpring {
 }
 
 PMNetworkDef {
-    var <numInputs, <numOutputs, specMap, specs, connections, springs, ios;
+    var <numInputs, <numOutputs, specMap, specs, connections, springs, inputs, outputs;
 
     *new {
         ^super.new.init;
@@ -271,7 +274,8 @@ PMNetworkDef {
         specs = List.new;
         connections = List.new;
         springs = List.new;
-        ios = List.new;
+        inputs = List.new;
+        outputs = List.new;
         numInputs = 0;
         numOutputs = 0;
     }
@@ -294,23 +298,24 @@ PMNetworkDef {
         };
 
         connections.add([opcode] ++ encodedA ++ encodedB);
-
         springs.add(resolvedSpring);
 
         ^this;
     }
 
     addInput { |locatable, gain = 1.0|
-        this.prAddPort(locatable, gain, 9, 10);
+        var op = switch(locatable.dimension) { 1 } { 9 } { 2 } { 10 };
 
+        inputs.add([op, this.prRegisterSpec(locatable.spec), locatable.location, gain]);
         numInputs = numInputs + 1;
 
         ^this;
     }
 
     addOutput { |locatable, gain = 1.0|
-        this.prAddPort(locatable, gain, 11, 12);
+        var op = switch(locatable.dimension) { 1 } { 11 } { 2 } { 12 };
 
+        outputs.add([op, this.prRegisterSpec(locatable.spec), locatable.location, gain]);
         numOutputs = numOutputs + 1;
 
         ^this;
@@ -320,7 +325,7 @@ PMNetworkDef {
         var encodedSpecs = specs.collect({ |spec, idx| spec.asBytecode(idx) }).flatten(1);
         var encodedConnections = connections.collect({ |header, i| header ++ springs[i].asControlArray(i) }).flatten(1);
 
-        ^encodedSpecs ++ encodedConnections ++ Array.newFrom(ios);
+        ^encodedSpecs ++ encodedConnections ++ this.prEncodePorts(inputs, "in") ++ this.prEncodePorts(outputs, "out");
     }
 
     prEncodeLocatable { |locatable|
@@ -343,14 +348,26 @@ PMNetworkDef {
         ^idx;
     }
 
-    prAddPort { |locatable, gain, op1D, op2D|
-        var op = switch(locatable.dimension)
-            { 1 } { op1D }
-            { 2 } { op2D };
+    prEncodePorts { |portList, prefix|
+        ^portList.collect({ |entry, idx|
+            var op = entry[0];
+            var specIdx = entry[1];
+            var loc = entry[2];
+            var gain = entry[3];
+            var baseName = "%%_".format(prefix, idx);
+            var coords = loc.isKindOf(Point).if {
+                [
+                    (loc.x.isNumber and: { UGen.buildSynthDef.notNil }).if { NamedControl.kr((baseName ++ "x").asSymbol, loc.x) } { loc.x },
+                    (loc.y.isNumber and: { UGen.buildSynthDef.notNil }).if { NamedControl.kr((baseName ++ "y").asSymbol, loc.y) } { loc.y },
+                ]
+            } {
+                [
+                    (loc.isNumber and: { UGen.buildSynthDef.notNil }).if { NamedControl.kr((baseName ++ "x").asSymbol, loc) } { loc }
+                ]
+            };
 
-        ios.addAll([op] ++ this.prEncodeLocatable(locatable) ++ [gain]);
-
-        ^this;
+            [op, specIdx] ++ coords ++ [gain];
+        }).flatten(1);
     }
 }
 

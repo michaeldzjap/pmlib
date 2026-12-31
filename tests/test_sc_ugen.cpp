@@ -226,3 +226,47 @@ TEST_CASE("SC PMNetwork UGen outputs silence on malformed or truncated bytecode"
         }
     }
 }
+
+TEST_CASE("SC PMNetwork UGen smoothly interpolates input and output port locations", "[sc][ugen]") {
+    // Bytecode layout:
+    // [0..6]   Spec1D #0: [1, 8, 220, 0.0, 0.5, 1e-5, 1.0]
+    // [7..12]  Conn1D:    [3, 0, 0.5, K=0.0, gamma=1.1, beta=0.0]
+    // [13..16] Input1D:   [9, 0, x=0.25, gain=1.0]   -> xIdx = 4 + 15 = 19
+    // [17..20] Output1D:  [11, 0, x=0.5, gain=1.0]   -> xIdx = 4 + 19 = 23
+    const std::vector<float> bytecode{
+        1.0f, 8.0f, 220.0f, 0.0f, 0.5f,  1e-5f, 1.0f,  3.0f, 0.0f, 0.5f, 0.0f,
+        1.1f, 0.0f, 9.0f,   0.0f, 0.25f, 1.0f,  11.0f, 0.0f, 0.5f, 1.0f,
+    };
+
+    constexpr std::size_t kHeaderOffset = 4;
+    constexpr std::size_t kInXIdx = kHeaderOffset + 15;
+    constexpr std::size_t kOutXIdx = kHeaderOffset + 19;
+
+    // Run baseline with static output at x = 0.5
+    UGenHarness hStatic(1, 1e-3f, bytecode, 1, 1, 64);
+
+    hStatic.inputStorage[kHeaderOffset + bytecode.size()][0] = 1.0f;
+    hStatic.unit->next(64);
+    hStatic.inputStorage[kHeaderOffset + bytecode.size()][0] = 0.0f;
+    hStatic.unit->next(64);
+
+    // Run swept instance where out0_x sweeps from 0.5 -> 0.15 and in0_x moves to 0.35 on block 2
+    UGenHarness hSwept(1, 1e-3f, bytecode, 1, 1, 64);
+
+    hSwept.inputStorage[kHeaderOffset + bytecode.size()][0] = 1.0f;
+    hSwept.unit->next(64);
+
+    hSwept.inputStorage[kHeaderOffset + bytecode.size()][0] = 0.0f;
+    hSwept.inputStorage[kInXIdx][0] = 0.35f;
+    hSwept.inputStorage[kOutXIdx][0] = 0.15f;
+    hSwept.unit->next(64);
+
+    float maxDiff = 0.0f;
+
+    for (std::size_t i = 0; i < 64; ++i) {
+        REQUIRE(std::isfinite(hSwept.outputStorage[0][i]));
+        maxDiff = std::max(maxDiff, std::abs(hSwept.outputStorage[0][i] - hStatic.outputStorage[0][i]));
+    }
+
+    REQUIRE(maxDiff > 1e-4f);
+}

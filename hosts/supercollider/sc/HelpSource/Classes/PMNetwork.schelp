@@ -29,6 +29,14 @@ LIST::
 ::
 These controls are updated at control rate and can be modulated in real time via code::synth.set(...):: or mapped to control buses.
 
+## Input and output port locations (code::\kr:: / control rate)
+|| Each input and output added to code::def:: (indexed code::0, 1, ...:: in order of code::addInput:: and code::addOutput:: calls) exposes:
+LIST::
+## code::\in0_x::, code::\in1_x::, ... (and code::\in0_y::, ... for 2D resonators) — excitation coordinates in code::[0.0, 1.0]::
+## code::\out0_x::, code::\out1_x::, ... (and code::\out0_y::, ... for 2D resonators) — pickup readout coordinates in code::[0.0, 1.0]::
+::
+Port location changes are linearly interpolated across each control block for smooth, zipper-free scanning of pluck and pickup positions.
+
 ## Direct UGen arguments
 || You may also pass control-rate or initialization-rate link::Classes/UGen::s directly to link::Classes/PMResonator1D::, link::Classes/PMResonator2D::, or link::Classes/PMSpring:: parameters inside a code::SynthDef:: instead of using the auto-generated control names.
 ::
@@ -133,6 +141,23 @@ p.stop;
         .addOutput(plate.at(0.73@0.29));
 
     PMNetwork.ar(def, [Dust.ar(10)], oversample: 2).tanh;
+}.play;
+)
+
+// 4. Create a flanging type of effect by varying the readout position
+(
+{
+    var strings = [
+		PMResonator1D(gamma: 82.5, kappa: 0.1, sigma0: 0.1, sigma1: 0.0001, maxModes: 120),
+		PMResonator1D(gamma: 110, kappa: 0.1, sigma0: 0.1, sigma1: 0.0001, maxModes: 120)
+	];
+    var def = PMNetworkDef.new
+	.addConnection(strings[0].at(0.31), strings[1].at(0.78), PMSpring(k: LFNoise1.kr(0.1).range(2000, 50000), gamma: LFNoise1.kr(0.2).range(0.9, 1.65)))
+	.addInput(strings[1].at(0.34), 0.5)
+	.addOutput(strings[0].at(LFNoise1.kr(0.5).range(0.08, 0.92)))
+	.addOutput(strings[0].at(LFNoise1.kr(0.5).range(0.08, 0.92)));
+
+    PMNetwork.ar(def, Impulse.ar(LFNoise1.kr(0.1).range(2.5, 10), 0.99), oversample: 2).tanh;
 }.play;
 )
 ::

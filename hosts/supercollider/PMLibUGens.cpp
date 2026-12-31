@@ -111,7 +111,8 @@ void SCWorldMemoryResource::do_deallocate(void* p, std::size_t /* bytes */, std:
 
 Network::Network() noexcept
     : mr_(mWorld), network_(static_cast<double>(in0(1)), sampleRate(), to_integral<int>(in0(0), 1, 32, 1), &mr_),
-      specs_(&mr_), connectionInputs_(&mr_) {
+      specs_(&mr_), connectionInputs_(&mr_), inputPortInputs_(&mr_), outputPortInputs_(&mr_), frameInPtrs_(&mr_),
+      frameOutPtrs_(&mr_) {
     try {
         ready_ = initialize();
     } catch (...) {
@@ -136,8 +137,17 @@ bool Network::initialize() {
 
     specs_.reserve(bytecodeSize / kMinInstructionSize + 1);
     connectionInputs_.reserve(bytecodeSize / kMinInstructionSize + 1);
+    inputPortInputs_.reserve(bytecodeSize / kMinInstructionSize + 1);
+    outputPortInputs_.reserve(bytecodeSize / kMinInstructionSize + 1);
 
-    return parse_bytecode(bytecodeSize) && network_.finalize() == pmlib::Status::Ok;
+    if (! parse_bytecode(bytecodeSize) || network_.finalize() != pmlib::Status::Ok) {
+        return false;
+    }
+
+    frameInPtrs_.resize(numAudioInputs_);
+    frameOutPtrs_.resize(static_cast<std::size_t>(numOutputs()));
+
+    return true;
 }
 
 void Network::next(int inNumSamples) noexcept {
@@ -163,6 +173,12 @@ void Network::next(int inNumSamples) noexcept {
             ci.lastGamma = gamma;
             ci.lastBeta = beta;
         }
+    }
+
+    if (inNumSamples > 0 && any_port_moved()) {
+        process_smoothed(inNumSamples, numOutChannels);
+
+        return;
     }
 
     network_.process({mInBuf + audioStart_, numAudioInputs_}, {mOutBuf, numOutChannels},
@@ -361,6 +377,7 @@ bool Network::parse_connection(Opcode op, std::size_t& cursor, std::size_t end) 
 
 bool Network::parse_port(Opcode op, std::size_t& cursor, std::size_t end) {
     if (op == Opcode::Input1D || op == Opcode::Output1D) {
+        const auto xIdx = static_cast<uint32>(cursor + 1);
         const auto args = read_args<Opcode::Input1D>(*this, cursor, end);
 
         if (! args) {
@@ -376,13 +393,19 @@ bool Network::parse_port(Opcode op, std::size_t& cursor, std::size_t end) {
 
         if (op == Opcode::Input1D) {
             network_.add_input(*locatable, gain);
+            inputPortInputs_.push_back(
+                {.specIdx = static_cast<std::size_t>(idx), .xIdx = xIdx, .yIdx = std::nullopt, .lastX = x});
         } else {
             network_.add_output(*locatable, gain);
+            outputPortInputs_.push_back(
+                {.specIdx = static_cast<std::size_t>(idx), .xIdx = xIdx, .yIdx = std::nullopt, .lastX = x});
         }
 
         return true;
     }
 
+    const auto xIdx = static_cast<uint32>(cursor + 1);
+    const auto yIdx = static_cast<uint32>(cursor + 2);
     const auto args = read_args<Opcode::Input2D>(*this, cursor, end);
 
     if (! args) {
@@ -398,8 +421,10 @@ bool Network::parse_port(Opcode op, std::size_t& cursor, std::size_t end) {
 
     if (op == Opcode::Input2D) {
         network_.add_input(*locatable, gain);
+        inputPortInputs_.push_back({.xIdx = xIdx, .yIdx = yIdx, .lastX = x, .lastY = y});
     } else {
         network_.add_output(*locatable, gain);
+        outputPortInputs_.push_back({.xIdx = xIdx, .yIdx = yIdx, .lastX = x, .lastY = y});
     }
 
     return true;
@@ -430,6 +455,74 @@ std::optional<std::pair<pmlib::Spring, Network::ConnectionInputs>> Network::read
             .lastBeta = beta,
         },
     };
+}
+
+bool Network::any_port_moved() const noexcept {
+    auto moved = [this](const PortInputs& pi) noexcept {
+        if (static_cast<double>(in0(pi.xIdx)) != pi.lastX) {
+            return true;
+        }
+
+        return pi.yIdx && static_cast<double>(in0(*pi.yIdx)) != pi.lastY;
+    };
+
+    return std::ranges::any_of(inputPortInputs_, moved) || std::ranges::any_of(outputPortInputs_, moved);
+}
+
+std::optional<pmlib::Locatable> Network::make_port_locatable(const PortInputs& pi) const noexcept {
+    if (pi.yIdx) {
+        return get_locatable<pmlib::Specification2D>(specs_, static_cast<double>(pi.specIdx), pi.lastX, pi.lastY);
+    }
+
+    return get_locatable<pmlib::Specification1D>(specs_, static_cast<double>(pi.specIdx), pi.lastX);
+}
+
+template <typename UpdateFn>
+void Network::advance_ports(std::pmr::vector<PortInputs>& ports, UpdateFn updateFn, int remSamples) noexcept {
+    const auto invRem = 1.0 / static_cast<double>(remSamples);
+
+    for (auto&& [i, pi] : std::views::zip(std::views::iota(0uz), ports)) {
+        const auto targetX = static_cast<double>(in0(pi.xIdx));
+        const auto targetY = pi.yIdx ? static_cast<double>(in0(*pi.yIdx)) : 0.0;
+
+        if (targetX == pi.lastX && (! pi.yIdx || targetY == pi.lastY)) {
+            continue;
+        }
+
+        pi.lastX = (remSamples == 1) ? targetX : (pi.lastX + (targetX - pi.lastX) * invRem);
+
+        if (pi.yIdx) {
+            pi.lastY = (remSamples == 1) ? targetY : (pi.lastY + (targetY - pi.lastY) * invRem);
+        }
+
+        if (const auto loc = make_port_locatable(pi)) {
+            updateFn(i, *loc);
+        }
+    }
+}
+
+void Network::process_smoothed(int inNumSamples, std::size_t numOutChannels) noexcept {
+    for (int n = 0; n < inNumSamples; ++n) {
+        const int rem = inNumSamples - n;
+
+        advance_ports(
+            inputPortInputs_,
+            [this](std::size_t idx, pmlib::Locatable loc) noexcept { network_.update_input(idx, loc); }, rem);
+
+        advance_ports(
+            outputPortInputs_,
+            [this](std::size_t idx, pmlib::Locatable loc) noexcept { network_.update_output(idx, loc); }, rem);
+
+        for (std::size_t c = 0; c < numAudioInputs_; ++c) {
+            frameInPtrs_[c] = mInBuf[audioStart_ + c] + n;
+        }
+
+        for (std::size_t c = 0; c < numOutChannels; ++c) {
+            frameOutPtrs_[c] = mOutBuf[c] + n;
+        }
+
+        network_.process({frameInPtrs_.data(), numAudioInputs_}, {frameOutPtrs_.data(), numOutChannels}, 1);
+    }
 }
 
 } // namespace pmlib_ugens

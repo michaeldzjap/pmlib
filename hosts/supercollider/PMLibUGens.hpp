@@ -117,6 +117,14 @@ private:
         double lastBeta{std::numeric_limits<double>::quiet_NaN()};
     };
 
+    struct PortInputs {
+        std::size_t specIdx{0};
+        uint32 xIdx{0};
+        std::optional<uint32> yIdx;
+        double lastX{0.0};
+        double lastY{0.0};
+    };
+
     static constexpr std::size_t kHeaderSize = 4;
 
     [[nodiscard]] bool initialize();
@@ -129,11 +137,23 @@ private:
     [[nodiscard]] std::optional<std::pair<pmlib::Spring, ConnectionInputs>> read_spring(std::size_t& cursor,
                                                                                         std::size_t end) noexcept;
 
+    [[nodiscard]] bool any_port_moved() const noexcept;
+    [[nodiscard]] std::optional<pmlib::Locatable> make_port_locatable(const PortInputs& pi) const noexcept;
+
+    template <typename UpdateFn>
+    void advance_ports(std::pmr::vector<PortInputs>& ports, UpdateFn updateFn, int remSamples) noexcept;
+
+    void process_smoothed(int inNumSamples, std::size_t numOutChannels) noexcept;
+
     SCWorldMemoryResource mr_;
     pmlib::Network network_;
 
     std::pmr::vector<Specification> specs_;
     std::pmr::vector<ConnectionInputs> connectionInputs_;
+    std::pmr::vector<PortInputs> inputPortInputs_;
+    std::pmr::vector<PortInputs> outputPortInputs_;
+    std::pmr::vector<const float*> frameInPtrs_;
+    std::pmr::vector<float*> frameOutPtrs_;
 
     std::size_t audioStart_{kHeaderSize};
     std::size_t numAudioInputs_{0};

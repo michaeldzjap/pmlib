@@ -501,6 +501,18 @@ Network& Network::add_output(Locatable locatable, double gain) {
     return *this;
 }
 
+void Network::update_input(std::size_t idx, Locatable locatable) noexcept {
+    if (idx < inputs_.size()) {
+        update_port_slice(inputs_[idx], pi(idx), locatable);
+    }
+}
+
+void Network::update_output(std::size_t idx, Locatable locatable) noexcept {
+    if (idx < outputs_.size()) {
+        update_port_slice(outputs_[idx], po(idx), locatable);
+    }
+}
+
 Status Network::finalize() {
     spec_map_.clear();
 
@@ -726,6 +738,37 @@ void Network::process_impl(std::span<const Sample* const> inputs, std::span<Samp
     }
 
     run_block([this](std::span<const double> i, std::span<double> o) noexcept { tick_oversampled(i, o); });
+}
+
+void Network::update_port_slice(const ResolvedPort& port, double* slice, Locatable locatable) noexcept {
+    const auto* n1 = std::get_if<Node1D>(&port.target);
+    const auto* n2 = std::get_if<Node2D>(&port.target);
+
+    if (n1 == nullptr && n2 == nullptr) {
+        return;
+    }
+
+    const std::size_t idx = (n1 != nullptr) ? n1->idx : n2->idx;
+
+    const auto [start, end] = offsets_[idx];
+    const std::size_t nm = end - start;
+    const auto& element = *elements_[idx];
+
+    std::span<double> dst{slice + start, nm};
+
+    if (const auto* l1 = std::get_if<Locatable1D>(&locatable);
+        l1 != nullptr && element.dimension() == LinearResonator1D::kDimension) {
+        static_cast<const LinearResonator1D&>(element).evaluate_chi(l1->x, dst);
+    }
+
+    if (const auto* l2 = std::get_if<Locatable2D>(&locatable);
+        l2 != nullptr && element.dimension() == LinearResonator2D::kDimension) {
+        static_cast<const LinearResonator2D&>(element).evaluate_chi(l2->x, l2->y, dst);
+    }
+
+    for (std::size_t i = 0; i < nm; ++i) {
+        dst[i] *= port.gain;
+    }
 }
 
 std::optional<std::size_t> Network::compute_offsets() {
