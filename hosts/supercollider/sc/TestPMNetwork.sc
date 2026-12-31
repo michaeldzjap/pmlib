@@ -29,12 +29,12 @@ TestPMNetwork : UnitTest {
         this.assertEquals(loc2b.location, 0.0 @ 1.0, "2D Array location converts to Point and clips");
     }
 
-    test_networkDefBytecodeGeneration {
+    test_networkDefBytecodeAndControls {
         var s1 = PMResonator1D(gamma: 220.0, kappa: 0.05, sigma0: 1.0, sigma1: 1e-5, mass: 0.01, maxModes: 32);
         var p1 = PMResonator2D(gamma: 140.0, kappa: 0.4, sigma0: 1.2, sigma1: 2e-5, mass: 0.05, eps: 1.5, maxModes: 64);
         var spr = PMSpring(k: 5000.0, gamma: 1.5, beta: 0.001);
         var def = PMNetworkDef.new;
-        var expected;
+        var synthDef, controlsByName, bytecode;
 
         def.addConnection(s1.at(0.3), p1.at(0.4 @ 0.6), spr)
            .addConnection(p1.at(0.1 @ 0.1)) // default spring ground connection
@@ -45,19 +45,44 @@ TestPMNetwork : UnitTest {
         this.assertEquals(def.numInputs, 1, "Tracks input count");
         this.assertEquals(def.numOutputs, 1, "Tracks output count");
 
-        expected = [
-            // Specs (registered lazily in order of first reference: s1 -> 0, p1 -> 1)
-            1, 32, 220.0, 0.05, 1.0, 1e-5, 0.01,
-            2, 64, 140.0, 0.4, 1.2, 2e-5, 0.05, 1.5,
-            // Connections
-            6, 0, 0.3, 1, 0.4, 0.6, 5000.0, 1.5, 0.001,
-            4, 1, 0.1, 0.1, 1000.0, 1.1, 0.0,
-            // IOs
-            9, 0, 0.15, 0.8,
-            12, 1, 0.7, 0.8, 1.0
-        ];
+        synthDef = SynthDef(\testPMControls, {
+            bytecode = def.asBytecode;
+            Out.ar(0, PMNetwork.ar(def, [DC.ar(0)]));
+        });
 
-        this.assertEquals(def.asBytecode, expected, "Generates exact bytecode sequence");
+        this.assertEquals(bytecode.size, 40, "Generates exact bytecode length");
+        this.assertEquals(bytecode[0..1], [1, 32], "Spec1D header matches");
+        this.assertEquals(bytecode[6], 0.01, "Spec1D mass matches");
+        this.assertEquals(bytecode[7..8], [2, 64], "Spec2D header matches");
+        this.assertEquals(bytecode[13..14], [0.05, 1.5], "Spec2D mass and eps match");
+        this.assertEquals(bytecode[15..20], [6, 0, 0.3, 1, 0.4, 0.6], "Connection 1D-2D header matches");
+        this.assertEquals(bytecode[24..27], [4, 1, 0.1, 0.1], "Connection 2D ground header matches");
+        this.assertEquals(bytecode[31..39], [9, 0, 0.15, 0.8, 12, 1, 0.7, 0.8, 1.0], "IO ports match");
+
+        controlsByName = IdentityDictionary.new;
+
+        synthDef.allControlNames.do { |cn|
+            controlsByName[cn.name] = cn;
+        };
+
+        this.assertEquals(controlsByName[\r0_gamma].rate, \scalar, "r0_gamma is scalar (ir)");
+        this.assertFloatEquals(controlsByName[\r0_gamma].defaultValue, 220.0, "r0_gamma default value");
+        this.assertFloatEquals(controlsByName[\r0_kappa].defaultValue, 0.05, "r0_kappa default value");
+        this.assertFloatEquals(controlsByName[\r0_sigma0].defaultValue, 1.0, "r0_sigma0 default value");
+        this.assertFloatEquals(controlsByName[\r0_sigma1].defaultValue, 1e-5, "r0_sigma1 default value");
+
+        this.assertEquals(controlsByName[\r1_gamma].rate, \scalar, "r1_gamma is scalar (ir)");
+        this.assertFloatEquals(controlsByName[\r1_gamma].defaultValue, 140.0, "r1_gamma default value");
+
+        this.assertEquals(controlsByName[\c0_k].rate, \control, "c0_k is control rate (kr)");
+        this.assertFloatEquals(controlsByName[\c0_k].defaultValue, 5000.0, "c0_k default value");
+        this.assertFloatEquals(controlsByName[\c0_gamma].defaultValue, 1.5, "c0_gamma default value");
+        this.assertFloatEquals(controlsByName[\c0_beta].defaultValue, 0.001, "c0_beta default value");
+
+        this.assertEquals(controlsByName[\c1_k].rate, \control, "c1_k is control rate (kr)");
+        this.assertFloatEquals(controlsByName[\c1_k].defaultValue, 1000.0, "c1_k default value");
+        this.assertFloatEquals(controlsByName[\c1_gamma].defaultValue, 1.1, "c1_gamma default value");
+        this.assertFloatEquals(controlsByName[\c1_beta].defaultValue, 0.0, "c1_beta default value");
     }
 
     test_ugenGraphValidation {
@@ -76,10 +101,19 @@ TestPMNetwork : UnitTest {
         this.assertException({ PMNetwork.ar(noConnDef) }, Error, "PMNetworkDef with no connections throws");
         this.assertException({ PMNetwork.ar(def, []) }, Error, "Mismatched input count throws");
         this.assertException({
-            SynthDef(\badRate, {
+            SynthDef(\badRateAudioIn, {
                 PMNetwork.ar(def, [SinOsc.kr(10)]);
             });
         }, Error, "Control-rate audio input fails checkInputs");
+        this.assertException({
+            var badSpringDef = PMNetworkDef.new
+                .addConnection(s1.at(0.5), PMSpring(k: SinOsc.ar(10)))
+                .addInput(s1.at(0.2))
+                .addOutput(s1.at(0.8));
+            SynthDef(\badRateBytecode, {
+                PMNetwork.ar(badSpringDef, [DC.ar(0)]);
+            });
+        }, Error, "Audio-rate spring parameter fails checkInputs");
     }
 
     test_serverImpulseResponse {
@@ -119,6 +153,69 @@ TestPMNetwork : UnitTest {
 
         0.1.wait;
 
+        buf.free;
+    }
+
+    test_realtimeSpringAndInstanceResonatorParams {
+        var s0 = PMResonator1D(gamma: 220.0, kappa: 0.1, sigma0: 1.0, sigma1: 1e-5, mass: 0.01, maxModes: 24);
+        var s1 = PMResonator1D(gamma: 330.0, kappa: 0.1, sigma0: 1.0, sigma1: 1e-5, mass: 0.01, maxModes: 24);
+        var def = PMNetworkDef.new
+            .addConnection(s0.at(0.4), s1.at(0.4), PMSpring(k: 0.0, gamma: 1.5, beta: 0.0))
+            .addInput(s0.at(0.2), 1.0)
+            .addOutput(s1.at(0.7), 1.0);
+        var buf, synth, peakBefore = 0.0, peakAfter = 0.0;
+
+        this.bootServer;
+
+        SynthDef(\testPMRealtime, { |out = 0, trig = 0|
+            var exc = Trig1.ar(trig, SampleDur.ir) * 10.0;
+            var sig = PMNetwork.ar(def, [exc], oversample: 1);
+            Out.ar(out, sig);
+        }).add;
+
+        buf = Buffer.alloc(Server.default, 2048, 1);
+
+        Server.default.sync;
+
+        // Instantiate with custom resonator pitch (\r1_gamma) and initially decoupled spring (\c0_k = 0)
+        synth = Synth(\testPMRealtime, [\r1_gamma, 440.0, \c0_k, 0.0, \trig, 1]);
+
+        {
+            RecordBuf.ar(In.ar(0, 1), buf, loop: 0, doneAction: Done.freeSelf);
+            Silent.ar(1);
+        }.play(addAction: \addToTail);
+
+        0.1.wait;
+
+        buf.loadToFloatArray(action: { |data|
+            peakBefore = data.abs.maxItem;
+            this.assertFloatEquals(peakBefore, 0.0, "Decoupled spring (c0_k = 0) produces silence on s1");
+        });
+
+        0.05.wait;
+
+        // Enable coupling in real time via .set and re-trigger
+        synth.set(\c0_k, 60000.0, \c0_gamma, 1.3, \trig, 0);
+
+        0.02.wait;
+
+        synth.set(\trig, 1);
+
+        {
+            RecordBuf.ar(In.ar(0, 1), buf, loop: 0, doneAction: Done.freeSelf);
+            Silent.ar(1);
+        }.play(addAction: \addToTail);
+
+        0.1.wait;
+
+        buf.loadToFloatArray(action: { |data|
+            peakAfter = data.abs.maxItem;
+            this.assert(peakAfter > 1e-5, "Updating c0_k in real time couples energy to s1 (peak: %)".format(peakAfter));
+        });
+
+        0.05.wait;
+
+        synth.free;
         buf.free;
     }
 }

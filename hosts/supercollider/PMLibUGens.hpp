@@ -63,16 +63,16 @@ inline constexpr int kMaxOpcode = std::to_underlying(Opcode::Output2D);
     case Opcode::Specification2D:
         return 7;
     case Opcode::Connection1D:
-        return 5;
+        return 2;
     case Opcode::Connection2D:
-        return 6;
+        return 3;
     case Opcode::Connection1D1D:
-        return 7;
+        return 4;
     case Opcode::Connection1D2D:
     case Opcode::Connection2D1D:
-        return 8;
+        return 5;
     case Opcode::Connection2D2D:
-        return 9;
+        return 6;
     case Opcode::Input1D:
         return 3;
     case Opcode::Input2D:
@@ -97,6 +97,7 @@ inline constexpr int kMaxOpcode = std::to_underlying(Opcode::Output2D);
 }
 
 inline constexpr std::size_t kMinInstructionSize = min_instruction_size();
+inline constexpr std::size_t kSpringOperands = 3; // [K, gamma, beta]
 
 class Network final : public SCUnit {
 public:
@@ -107,6 +108,15 @@ public:
     void next(int inNumSamples) noexcept;
 
 private:
+    struct ConnectionInputs {
+        uint32 kIdx{0};
+        uint32 gammaIdx{0};
+        uint32 betaIdx{0};
+        double lastK{std::numeric_limits<double>::quiet_NaN()};
+        double lastGamma{std::numeric_limits<double>::quiet_NaN()};
+        double lastBeta{std::numeric_limits<double>::quiet_NaN()};
+    };
+
     static constexpr std::size_t kHeaderSize = 4;
 
     [[nodiscard]] bool initialize();
@@ -116,11 +126,14 @@ private:
     [[nodiscard]] bool parse_port(Opcode op, std::size_t& cursor, std::size_t end);
 
     template <Opcode Op> [[nodiscard]] bool parse_connection_op(std::size_t& cursor, std::size_t end);
+    [[nodiscard]] std::optional<std::pair<pmlib::Spring, ConnectionInputs>> read_spring(std::size_t& cursor,
+                                                                                        std::size_t end) noexcept;
 
     SCWorldMemoryResource mr_;
     pmlib::Network network_;
 
     std::pmr::vector<Specification> specs_;
+    std::pmr::vector<ConnectionInputs> connectionInputs_;
 
     std::size_t audioStart_{kHeaderSize};
     std::size_t numAudioInputs_{0};

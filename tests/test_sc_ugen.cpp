@@ -3,6 +3,7 @@
 
 #include "PMLibUGens.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <vector>
@@ -22,14 +23,14 @@ struct UGenHarness {
                 std::size_t numAudioOutputs, int blockSize = 64) {
         world.bufLength = blockSize;
 
-        std::vector<float> header{
+        const std::vector<float> header{
             static_cast<float>(oversample),
             eps0,
             static_cast<float>(bytecode.size()),
             static_cast<float>(numAudioInputs),
         };
 
-        const std::size_t totalInputs = header.size() + bytecode.size() + numAudioInputs;
+        const auto totalInputs = header.size() + bytecode.size() + numAudioInputs;
 
         inputStorage.resize(totalInputs, std::vector<float>(static_cast<std::size_t>(blockSize), 0.0f));
 
@@ -106,6 +107,80 @@ TEST_CASE("SC PMNetwork UGen parses valid bytecode and synthesizes audio", "[sc]
     }
 
     REQUIRE(maxAbs > 0.0f);
+}
+
+TEST_CASE("SC PMNetwork UGen updates spring parameters at control rate", "[sc][ugen]") {
+    // Two 1D resonators coupled by a spring whose K starts at 0.0 (decoupled),
+    // so resonator 1 receives zero energy until K is raised at control rate.
+    // Bytecode layout:
+    // [0..6]   Spec1D #0: [1, 16, 250, 0.1, 1.0, 1e-5, 0.01]
+    // [7..13]  Spec1D #1: [1, 16, 330, 0.1, 1.0, 1e-5, 0.01]
+    // [14..21] Conn1D1D:  [5, 0, 0.4, 1, 0.4, K=0.0, gamma=1.2, beta=0.0]
+    // [22..25] Input1D:   [9, 0, 0.2, 1.0]
+    // [26..29] Output1D:  [11, 1, 0.7, 1.0] (reads from resonator 1)
+    const std::vector<float> bytecode{
+        1.0f, 16.0f, 250.0f, 0.1f, 1.0f, 1e-5f, 0.01f, 1.0f, 16.0f, 330.0f, 0.1f, 1.0f,  1e-5f, 0.01f, 5.0f,
+        0.0f, 0.4f,  1.0f,   0.4f, 0.0f, 1.2f,  0.0f,  9.0f, 0.0f,  0.2f,   1.0f, 11.0f, 1.0f,  0.7f,  1.0f,
+    };
+
+    constexpr std::size_t kHeaderOffset = 4;
+    constexpr std::size_t kSpringKIdx = kHeaderOffset + 19;
+    constexpr std::size_t kSpringGammaIdx = kHeaderOffset + 20;
+    constexpr std::size_t kSpringBetaIdx = kHeaderOffset + 21;
+
+    UGenHarness h(1, 1e-3f, bytecode, 1, 1, 64);
+
+    // Block 1: excite resonator 0 with K = 0.0 -> resonator 1 output must stay completely silent
+    h.inputStorage[kHeaderOffset + bytecode.size()][0] = 10.0f;
+    h.unit->next(64);
+
+    for (float s : h.outputStorage[0]) {
+        REQUIRE(s == 0.0f);
+    }
+
+    // Block 2: update spring K, gamma, beta at control rate -> energy transfers to resonator 1
+    h.inputStorage[kHeaderOffset + bytecode.size()][0] = 0.0f;
+    h.inputStorage[kSpringKIdx][0] = 50000.0f;
+    h.inputStorage[kSpringGammaIdx][0] = 1.5f;
+    h.inputStorage[kSpringBetaIdx][0] = 0.0f;
+    h.unit->next(64);
+
+    float maxAbs = 0.0f;
+
+    for (float s : h.outputStorage[0]) {
+        REQUIRE(std::isfinite(s));
+
+        maxAbs = std::max(maxAbs, std::abs(s));
+    }
+
+    REQUIRE(maxAbs > 0.0f);
+}
+
+TEST_CASE("SC PMNetwork UGen applies instantiation-rate resonator parameters", "[sc][ugen]") {
+    auto runWithGamma = [](float gamma) {
+        const std::vector<float> bytecode{
+            1.0f, 16.0f, gamma, 0.1f, 1.0f, 1e-5f, 0.01f, 3.0f, 0.0f, 0.5f, 5000.0f,
+            1.5f, 0.0f,  9.0f,  0.0f, 0.2f, 1.0f,  11.0f, 0.0f, 0.7f, 1.0f,
+        };
+
+        UGenHarness h(1, 1e-3f, bytecode, 1, 1, 64);
+
+        h.inputStorage[4 + bytecode.size()][0] = 1.0f;
+        h.unit->next(64);
+
+        return h.outputStorage[0];
+    };
+
+    const auto outLow = runWithGamma(120.0f);
+    const auto outHigh = runWithGamma(480.0f);
+
+    float maxDiff = 0.0f;
+
+    for (std::size_t i = 0; i < outLow.size(); ++i) {
+        maxDiff = std::max(maxDiff, std::abs(outLow[i] - outHigh[i]));
+    }
+
+    REQUIRE(maxDiff > 1e-4f);
 }
 
 TEST_CASE("SC PMNetwork UGen outputs silence on malformed or truncated bytecode", "[sc][ugen]") {

@@ -4,49 +4,138 @@ categories:: UGens>PhysicalModels
 related:: Classes/PMNetworkDef, Classes/PMResonator1D, Classes/PMResonator2D, Classes/PMSpring
 
 DESCRIPTION::
-code::PMNetwork:: synthesizes coupled 1D and 2D modal resonators connected by nonlinear springs in real time using a Scalar Auxiliary Variable (SAV) numerical solver [0.1.6]. The network topology, resonators, connections, and I/O ports are configured via a link::Classes/PMNetworkDef:: [0.1.6].
+code::PMNetwork:: synthesizes coupled 1D and 2D modal resonators connected by nonlinear springs in real time using a Scalar Auxiliary Variable (SAV) numerical solver [0.1.16]. The network topology, resonators, connections, and I/O ports are configured via a link::Classes/PMNetworkDef:: [0.1.16].
+
+SUBSECTION:: Automatic Synth Controls
+When code::PMNetwork.ar:: is evaluated inside a link::Classes/SynthDef::, it automatically exposes link::Classes/NamedControl:: arguments for every resonator and spring in code::def::, initialized to the numeric values defined on those objects:
+
+DEFINITIONLIST::
+## Resonator parameters (code::\ir:: / initialization rate)
+|| Each unique resonator registered in code::def:: (indexed code::0, 1, ...:: in order of first reference) exposes:
+LIST::
+## code::\r0_gamma::, code::\r1_gamma::, ... — wave speed parameter
+## code::\r0_kappa::, code::\r1_kappa::, ... — stiffness parameter
+## code::\r0_sigma0::, code::\r1_sigma0::, ... — frequency-independent damping
+## code::\r0_sigma1::, code::\r1_sigma1::, ... — frequency-dependent damping
+::
+These controls are evaluated once when a link::Classes/Synth:: is instantiated, allowing per-instance tuning and damping variations without recompiling the code::SynthDef::.
+
+## Connection spring parameters (code::\kr:: / control rate)
+|| Each connection added to code::def:: (indexed code::0, 1, ...:: in order of code::addConnection:: calls) exposes:
+LIST::
+## code::\c0_k::, code::\c1_k::, ... — spring stiffness coefficient
+## code::\c0_gamma::, code::\c1_gamma::, ... — nonlinear spring exponent
+## code::\c0_beta::, code::\c1_beta::, ... — contact gap threshold
+::
+These controls are updated at control rate and can be modulated in real time via code::synth.set(...):: or mapped to control buses.
+
+## Direct UGen arguments
+|| You may also pass control-rate or initialization-rate link::Classes/UGen::s directly to link::Classes/PMResonator1D::, link::Classes/PMResonator2D::, or link::Classes/PMSpring:: parameters inside a code::SynthDef:: instead of using the auto-generated control names.
+::
 
 CLASSMETHODS::
 
 METHOD:: ar
-Create an audio-rate modal synthesis network [0.1.6].
+Create an audio-rate modal synthesis network [0.1.16].
 
 ARGUMENT:: def
-An instance of link::Classes/PMNetworkDef:: describing the network topology [0.1.6].
+An instance of link::Classes/PMNetworkDef:: describing the network topology [0.1.16].
 
 ARGUMENT:: inputs
-An audio-rate link::Classes/UGen:: or array of audio-rate UGens matching code::def.numInputs:: [0.1.6].
+An audio-rate link::Classes/UGen:: or array of audio-rate UGens matching code::def.numInputs:: [0.1.16].
 
 ARGUMENT:: oversample
-Integer oversampling factor (1 to 32) applied internally with polyphase FIR filtering [0.1.6].
+Integer oversampling factor (1 to 32) applied internally with polyphase FIR filtering [0.1.16].
 
 ARGUMENT:: eps0
-SAV regularization constant preventing division by zero when potential energy approaches zero [0.1.6].
+SAV regularization constant preventing division by zero when potential energy approaches zero [0.1.16].
 
 ARGUMENT:: mul
-Output amplitude scaling factor [0.1.6].
+Output amplitude scaling factor [0.1.16].
 
 ARGUMENT:: add
-Output DC offset [0.1.6].
+Output DC offset [0.1.16].
 
 RETURNS::
-A multi-channel audio-rate output matching code::def.numOutputs:: (minimum 1 channel) [0.1.6].
+A multi-channel audio-rate output matching code::def.numOutputs:: (minimum 1 channel) [0.1.16].
 
 EXAMPLES::
 
 code::
+// 1. Basic network consisting of a string connected to a plate
 (
 {
-    var string = PMResonator1D(gamma: 220, kappa: 0.05, sigma0: 0.8, sigma1: 0.002, maxModes: 48);
-    var plate = PMResonator2D(gamma: 140, kappa: 0.3, sigma0: 1.2, sigma1: 0.005, eps: 1.4, maxModes: 64);
-    var def = PMNetworkDef.new;
-    var exc = Impulse.ar(2) * 0.5;
+    var string = PMResonator1D(gamma: 220, kappa: 0.05, sigma0: 0.8, sigma1: 0.002, maxModes: 80);
+    var plate = PMResonator2D(gamma: 140, kappa: 0.3, sigma0: 1.2, sigma1: 0.005, eps: 1.4, maxModes: 1200);
+    var def = PMNetworkDef.new
+	.addConnection(string.at(0.35), plate.at(0.4@0.6), PMSpring(k: 4000, gamma: 1.4))
+	.addInput(string.at(0.15))
+	.addOutput(plate.at(0.3@0.2))
+	.addOutput(plate.at(0.7@0.8));
+    var exc = Impulse.ar(1, 0.99) * 250;
 
-    def.addConnection(string.at(0.35), plate.at(0.4@0.6), PMSpring(k: 4000, gamma: 1.4));
-    def.addInput(string.at(0.15), 1.0);
-    def.addOutput(plate.at(0.7@0.8), 0.5);
 
-    PMNetwork.ar(def, exc, oversample: 2).dup;
+    PMNetwork.ar(def, exc, oversample: 2).tanh;
+}.play;
+)
+
+// 2. Each synth plays a different note with randomized damping
+(
+var strings = [
+    PMResonator1D(gamma: 220, kappa: 1.0, sigma0: 0.6, sigma1: 0.0001, mass: 0.012, maxModes: 60),
+    PMResonator1D(gamma: 221.2, kappa: 1.0, sigma0: 0.6, sigma1: 0.0001, mass: 0.012, maxModes: 60),
+];
+var def = PMNetworkDef.new
+    .addConnection(strings[0].at(0.24), strings[1].at(0.29), PMSpring(k: 5000, gamma: 1.25, beta: 0.0))
+    .addInput(strings[0].at(0.16))
+    .addInput(strings[1].at(0.19))
+    .addOutput(strings[0].at(0.21))
+    .addOutput(strings[1].at(0.25));
+
+SynthDef(\pmStrings, { |out = 0, force = 6.0, gate = 1|
+    var exc = Trig1.ar(Impulse.ar(0), 0.00025) * force;
+    var sig = PMNetwork.ar(def, [exc, exc], oversample: 2);
+    var env = EnvGen.kr(Env.asr(0.001, 1.0, 1.2), gate, doneAction: Done.freeSelf);
+    Out.ar(out, (sig * env).tanh);
+}).add;
+)
+
+(
+p = Pbind(
+    \instrument, \pmStrings,
+    \dur, 0.14,
+    \legato, 0.95,
+    \freq, Pseq([1, 3/2, 4/3, 2, 3/2, 3, 2, 4/3], inf) * 110,
+    \r0_gamma, Pkey(\freq) * 2,
+    \r1_gamma, (Pkey(\freq) + 1.2) * 2,
+    \r0_sigma0, Pexprand(0.1, 8.0),
+    \r1_sigma0, Pkey(\r0_sigma0) * 1.1,
+    \r0_sigma1, Pexprand(0.003, 0.025),
+    \r1_sigma1, Pkey(\r0_sigma1),
+    \c0_k, Pexprand(2000.0, 18000.0)
+).play;
+)
+
+p.stop;
+
+// 3. Modulating connection spring parameters directly with control-rate LFOs
+(
+{
+    var string = PMResonator1D(gamma: 110, kappa: 0.08, sigma0: 0.5, sigma1: 0.0002, mass: 0.015, maxModes: 80);
+    var plate = PMResonator2D(gamma: 180, kappa: 0.25, sigma0: 0.9, sigma1: 0.001, mass: 0.04, eps: 1.3, maxModes: 1600);
+    var spring = PMSpring(
+		k: LFNoise1.kr(0.35).exprange(2000, 60000),
+		gamma: 2.2,
+		beta: SinOsc.kr(0.2).range(0.0, 0.00012)
+	);
+    var def = PMNetworkDef.new
+        .addConnection(string.at(0.23), plate.at(0.37@0.61), spring)
+        .addInput(string.at(0.11))
+        .addOutput(plate.at(0.2@0.85))
+        .addOutput(plate.at(0.73@0.29));
+    var exc = Dust.ar(10) * 700;
+
+    PMNetwork.ar(def, [exc], oversample: 2).tanh;
 }.play;
 )
 ::

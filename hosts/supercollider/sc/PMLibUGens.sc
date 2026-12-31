@@ -152,6 +152,17 @@ PMResonator : PMDimensionable {
     asBytecode {
         ^this.subclassResponsibility(thisMethod);
     }
+
+    prControlParams { |idx|
+        var prefix = "r%_".format(idx);
+
+        ^[
+            (gamma.isNumber and: { UGen.buildSynthDef.notNil }).if { NamedControl.ir((prefix ++ "gamma").asSymbol, gamma) } { gamma },
+            (kappa.isNumber and: { UGen.buildSynthDef.notNil }).if { NamedControl.ir((prefix ++ "kappa").asSymbol, kappa) } { kappa },
+            (sigma0.isNumber and: { UGen.buildSynthDef.notNil }).if { NamedControl.ir((prefix ++ "sigma0").asSymbol, sigma0) } { sigma0 },
+            (sigma1.isNumber and: { UGen.buildSynthDef.notNil }).if { NamedControl.ir((prefix ++ "sigma1").asSymbol, sigma1) } { sigma1 },
+        ];
+    }
 }
 
 PMResonator1D : PMResonator {
@@ -163,8 +174,8 @@ PMResonator1D : PMResonator {
         ^PMLocatable1D(this, location);
     }
 
-    asBytecode {
-        ^[1, this.maxModes, gamma, kappa, sigma0, sigma1, mass];
+    asBytecode { |idx = 0|
+        ^[1, this.maxModes] ++ this.prControlParams(idx) ++ [mass];
     }
 }
 
@@ -195,8 +206,8 @@ PMResonator2D : PMResonator {
         ^PMLocatable2D(this, location);
     }
 
-    asBytecode {
-        ^[2, this.maxModes, gamma, kappa, sigma0, sigma1, mass, eps];
+    asBytecode { |idx = 0|
+        ^[2, this.maxModes] ++ this.prControlParams(idx) ++ [mass, eps];
     }
 }
 
@@ -214,7 +225,7 @@ PMSpring {
     }
 
     k_ { |value|
-        value.inclusivelyBetween(0.0, 1e15).not.if {
+        (value.isNumber and: { value.inclusivelyBetween(0.0, 1e15).not }).if {
             Error("Stiffness coefficient K must be between 0 and 1e15.").throw;
         };
 
@@ -222,7 +233,7 @@ PMSpring {
     }
 
     gamma_ { |value|
-        value.inclusivelyBetween(1e-6, 100.0).not.if {
+        (value.isNumber and: { value.inclusivelyBetween(1e-6, 100.0).not }).if {
             Error("Nonlinear exponent gamma must be between 1e-6 and 100.").throw;
         };
 
@@ -230,11 +241,21 @@ PMSpring {
     }
 
     beta_ { |value|
-        value.inclusivelyBetween(0, 1e6).not.if {
+        (value.isNumber and: { value.inclusivelyBetween(0, 1e6).not }).if {
             Error("Gap beta must be between 0 and 1e6.").throw;
         };
 
         beta = value;
+    }
+
+    asControlArray { |idx = 0|
+        var prefix = "c%_".format(idx);
+
+        ^[
+            (k.isNumber and: { UGen.buildSynthDef.notNil }).if { NamedControl.kr((prefix ++ "k").asSymbol, k) } { k },
+            (gamma.isNumber and: { UGen.buildSynthDef.notNil }).if { NamedControl.kr((prefix ++ "gamma").asSymbol, gamma) } { gamma },
+            (beta.isNumber and: { UGen.buildSynthDef.notNil }).if { NamedControl.kr((prefix ++ "beta").asSymbol, beta) } { beta },
+        ];
     }
 }
 
@@ -260,36 +281,19 @@ PMNetworkDef {
     }
 
     addConnection { |a, b, spring|
-        var idxA, idxB, resolvedSpring;
-
-        idxA = this.prRegisterSpec(a.spec);
+        var resolvedSpring, encodedA = this.prEncodeLocatable(a), encodedB, opcode;
 
         (b.isNil or: { b.isKindOf(PMSpring) }).if {
             resolvedSpring = b ?? { spring } ?? { PMSpring.new };
-
-            connections.addAll(
-                switch(a.dimension)
-                { 1 } { [3, idxA, a.location, resolvedSpring.k, resolvedSpring.gamma, resolvedSpring.beta] }
-                { 2 } { [4, idxA] ++ a.location.asArray ++ [resolvedSpring.k, resolvedSpring.gamma, resolvedSpring.beta] }
-            );
+            opcode = a.dimension + 2; // 1D -> 3 (Connection1D), 2D -> 4 (Connection2D)
+            encodedB = #[];
         } {
             resolvedSpring = spring ?? { PMSpring.new };
-            idxB = this.prRegisterSpec(b.spec);
-
-            connections.addAll(
-                switch(a.dimension)
-                { 1 } {
-                    switch(b.dimension)
-                    { 1 } { [5, idxA, a.location, idxB, b.location, resolvedSpring.k, resolvedSpring.gamma, resolvedSpring.beta] }
-                    { 2 } { [6, idxA, a.location, idxB] ++ b.location.asArray ++ [resolvedSpring.k, resolvedSpring.gamma, resolvedSpring.beta] }
-                }
-                { 2 } {
-                    switch(b.dimension)
-                    { 1 } { [7, idxA] ++ a.location.asArray ++ [idxB, b.location, resolvedSpring.k, resolvedSpring.gamma, resolvedSpring.beta] }
-                    { 2 } { [8, idxA] ++ a.location.asArray ++ [idxB] ++ b.location.asArray ++ [resolvedSpring.k, resolvedSpring.gamma, resolvedSpring.beta] }
-                }
-            );
+            opcode = 5 + ((a.dimension - 1) * 2) + (b.dimension - 1); // (1,1)->5, (1,2)->6, (2,1)->7, (2,2)->8
+            encodedB = this.prEncodeLocatable(b);
         };
+
+        connections.add([opcode] ++ encodedA ++ encodedB);
 
         springs.add(resolvedSpring);
 
@@ -313,29 +317,38 @@ PMNetworkDef {
     }
 
     asBytecode {
-        ^Array.newFrom(specs) ++ Array.newFrom(connections) ++ Array.newFrom(ios);
+        var encodedSpecs = specs.collect({ |spec, idx| spec.asBytecode(idx) }).flatten(1);
+        var encodedConnections = connections.collect({ |header, i| header ++ springs[i].asControlArray(i) }).flatten(1);
+
+        ^encodedSpecs ++ encodedConnections ++ Array.newFrom(ios);
+    }
+
+    prEncodeLocatable { |locatable|
+        var coords = switch(locatable.dimension)
+            { 1 } { [locatable.location] }
+            { 2 } { locatable.location.asArray };
+
+        ^[this.prRegisterSpec(locatable.spec)] ++ coords;
     }
 
     prRegisterSpec { |spec|
         var idx = specMap[spec];
 
         idx.isNil.if {
-            idx = specMap.size;
+            idx = specs.size;
             specMap[spec] = idx;
-            specs.addAll(spec.asBytecode);
+            specs.addAll(spec);
         };
 
         ^idx;
     }
 
     prAddPort { |locatable, gain, op1D, op2D|
-        var idx = this.prRegisterSpec(locatable.spec);
+        var op = switch(locatable.dimension)
+            { 1 } { op1D }
+            { 2 } { op2D };
 
-        ios.addAll(
-            switch(locatable.dimension)
-            { 1 } { [op1D, idx, locatable.location, gain] }
-            { 2 } { [op2D, idx] ++ locatable.location.asArray ++ [gain] }
-        );
+        ios.addAll([op] ++ this.prEncodeLocatable(locatable) ++ [gain]);
 
         ^this;
     }
@@ -382,9 +395,15 @@ PMNetwork : MultiOutUGen {
     }
 
     checkInputs {
-        var numAudioInputs = inputs[3].asInteger;
         var audioStart = 4 + inputs[2].asInteger;
 
-        ^this.checkNInputs(Array.series(numAudioInputs, audioStart, 1));
+        (4 .. (audioStart - 1)).do { |i|
+            var input = inputs[i];
+            (input.isUGen and: { input.rate == 'audio' }).if {
+                ^("bytecode input % cannot be audio rate".format(i));
+            };
+        };
+
+        ^this.checkNInputs(Array.series(inputs[3].asInteger, audioStart, 1));
     }
 }

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <concepts>
 #include <optional>
+#include <ranges>
 #include <span>
 
 InterfaceTable* ft;
@@ -110,7 +111,7 @@ void SCWorldMemoryResource::do_deallocate(void* p, std::size_t /* bytes */, std:
 
 Network::Network() noexcept
     : mr_(mWorld), network_(static_cast<double>(in0(1)), sampleRate(), to_integral<int>(in0(0), 1, 32, 1), &mr_),
-      specs_(&mr_) {
+      specs_(&mr_), connectionInputs_(&mr_) {
     try {
         ready_ = initialize();
     } catch (...) {
@@ -134,6 +135,7 @@ bool Network::initialize() {
     }
 
     specs_.reserve(bytecodeSize / kMinInstructionSize + 1);
+    connectionInputs_.reserve(bytecodeSize / kMinInstructionSize + 1);
 
     return parse_bytecode(bytecodeSize) && network_.finalize() == pmlib::Status::Ok;
 }
@@ -147,6 +149,20 @@ void Network::next(int inNumSamples) noexcept {
         }
 
         return;
+    }
+
+    for (auto&& [i, ci] : std::views::zip(std::views::iota(0uz), connectionInputs_)) {
+        const auto k = static_cast<double>(in0(ci.kIdx));
+        const auto gamma = static_cast<double>(in0(ci.gammaIdx));
+        const auto beta = static_cast<double>(in0(ci.betaIdx));
+
+        if (k != ci.lastK || gamma != ci.lastGamma || beta != ci.lastBeta) {
+            network_.update_connection(i, k, gamma, beta);
+
+            ci.lastK = k;
+            ci.lastGamma = gamma;
+            ci.lastBeta = beta;
+        }
     }
 
     network_.process({mInBuf + audioStart_, numAudioInputs_}, {mOutBuf, numOutChannels},
@@ -267,65 +283,59 @@ template <Opcode Op> bool Network::parse_connection_op(std::size_t& cursor, std:
         return false;
     }
 
+    constexpr bool kHasTwoEndpoints = Op == Opcode::Connection1D1D || Op == Opcode::Connection1D2D ||
+                                      Op == Opcode::Connection2D1D || Op == Opcode::Connection2D2D;
+
+    std::optional<pmlib::Locatable> a;
+    std::optional<pmlib::Locatable> b;
+
     if constexpr (Op == Opcode::Connection1D) {
-        const auto [idxA, xA, k, gamma, beta] = *args;
-        const auto a = get_locatable<pmlib::Specification1D>(specs_, idxA, xA);
+        const auto [idxA, xA] = *args;
 
-        if (! a) {
-            return false;
-        }
-
-        network_.add_connection(*a, pmlib::Spring{k, gamma, beta});
+        a = get_locatable<pmlib::Specification1D>(specs_, idxA, xA);
     } else if constexpr (Op == Opcode::Connection2D) {
-        const auto [idxA, xA, yA, k, gamma, beta] = *args;
-        const auto a = get_locatable<pmlib::Specification2D>(specs_, idxA, xA, yA);
+        const auto [idxA, xA, yA] = *args;
 
-        if (! a) {
-            return false;
-        }
-
-        network_.add_connection(*a, pmlib::Spring{k, gamma, beta});
+        a = get_locatable<pmlib::Specification2D>(specs_, idxA, xA, yA);
     } else if constexpr (Op == Opcode::Connection1D1D) {
-        const auto [idxA, xA, idxB, xB, k, gamma, beta] = *args;
-        const auto a = get_locatable<pmlib::Specification1D>(specs_, idxA, xA);
-        const auto b = get_locatable<pmlib::Specification1D>(specs_, idxB, xB);
+        const auto [idxA, xA, idxB, xB] = *args;
 
-        if (! a || ! b) {
-            return false;
-        }
-
-        network_.add_connection(*a, *b, pmlib::Spring{k, gamma, beta});
+        a = get_locatable<pmlib::Specification1D>(specs_, idxA, xA);
+        b = get_locatable<pmlib::Specification1D>(specs_, idxB, xB);
     } else if constexpr (Op == Opcode::Connection1D2D) {
-        const auto [idxA, xA, idxB, xB, yB, k, gamma, beta] = *args;
-        const auto a = get_locatable<pmlib::Specification1D>(specs_, idxA, xA);
-        const auto b = get_locatable<pmlib::Specification2D>(specs_, idxB, xB, yB);
+        const auto [idxA, xA, idxB, xB, yB] = *args;
 
-        if (! a || ! b) {
-            return false;
-        }
-
-        network_.add_connection(*a, *b, pmlib::Spring{k, gamma, beta});
+        a = get_locatable<pmlib::Specification1D>(specs_, idxA, xA);
+        b = get_locatable<pmlib::Specification2D>(specs_, idxB, xB, yB);
     } else if constexpr (Op == Opcode::Connection2D1D) {
-        const auto [idxA, xA, yA, idxB, xB, k, gamma, beta] = *args;
-        const auto a = get_locatable<pmlib::Specification2D>(specs_, idxA, xA, yA);
-        const auto b = get_locatable<pmlib::Specification1D>(specs_, idxB, xB);
+        const auto [idxA, xA, yA, idxB, xB] = *args;
 
-        if (! a || ! b) {
-            return false;
-        }
-
-        network_.add_connection(*a, *b, pmlib::Spring{k, gamma, beta});
+        a = get_locatable<pmlib::Specification2D>(specs_, idxA, xA, yA);
+        b = get_locatable<pmlib::Specification1D>(specs_, idxB, xB);
     } else if constexpr (Op == Opcode::Connection2D2D) {
-        const auto [idxA, xA, yA, idxB, xB, yB, k, gamma, beta] = *args;
-        const auto a = get_locatable<pmlib::Specification2D>(specs_, idxA, xA, yA);
-        const auto b = get_locatable<pmlib::Specification2D>(specs_, idxB, xB, yB);
+        const auto [idxA, xA, yA, idxB, xB, yB] = *args;
 
-        if (! a || ! b) {
-            return false;
-        }
-
-        network_.add_connection(*a, *b, pmlib::Spring{k, gamma, beta});
+        a = get_locatable<pmlib::Specification2D>(specs_, idxA, xA, yA);
+        b = get_locatable<pmlib::Specification2D>(specs_, idxB, xB, yB);
     }
+
+    if (! a || (kHasTwoEndpoints && ! b)) {
+        return false;
+    }
+
+    const auto spring = read_spring(cursor, end);
+
+    if (! spring) {
+        return false;
+    }
+
+    if constexpr (kHasTwoEndpoints) {
+        network_.add_connection(*a, *b, spring->first);
+    } else {
+        network_.add_connection(*a, spring->first);
+    }
+
+    connectionInputs_.push_back(spring->second);
 
     return true;
 }
@@ -393,6 +403,33 @@ bool Network::parse_port(Opcode op, std::size_t& cursor, std::size_t end) {
     }
 
     return true;
+}
+
+std::optional<std::pair<pmlib::Spring, Network::ConnectionInputs>> Network::read_spring(std::size_t& cursor,
+                                                                                        std::size_t end) noexcept {
+    const auto kIdx = static_cast<uint32>(cursor);
+    const auto gammaIdx = static_cast<uint32>(cursor + 1);
+    const auto betaIdx = static_cast<uint32>(cursor + 2);
+
+    const auto args = read_args<kSpringOperands>(*this, cursor, end);
+
+    if (! args) {
+        return std::nullopt;
+    }
+
+    const auto [k, gamma, beta] = *args;
+
+    return std::pair{
+        pmlib::Spring{.K = k, .gamma = gamma, .beta = beta},
+        ConnectionInputs{
+            .kIdx = kIdx,
+            .gammaIdx = gammaIdx,
+            .betaIdx = betaIdx,
+            .lastK = k,
+            .lastGamma = gamma,
+            .lastBeta = beta,
+        },
+    };
 }
 
 } // namespace pmlib_ugens
