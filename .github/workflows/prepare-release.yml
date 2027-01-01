@@ -54,7 +54,9 @@ jobs:
 
       - name: Bump version in CMakeLists.txt
         id: bump
-        run: echo "version=$(python3 scripts/version.py bump ${{ inputs.release_type }})" >> "$GITHUB_OUTPUT"
+        env:
+          RELEASE_TYPE: ${{ inputs.release_type }}
+        run: echo "version=$(python3 scripts/version.py bump "$RELEASE_TYPE")" >> "$GITHUB_OUTPUT"
 
       - name: Generate changelog with git-cliff
         uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
@@ -64,11 +66,14 @@ jobs:
 
       - name: Dry run summary
         if: inputs.dry_run
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+          RELEASE_TYPE: ${{ inputs.release_type }}
         run: |
           git add -N CHANGELOG.md
           {
-            echo "## Dry Run: Release v${{ steps.bump.outputs.version }}"
-            echo "- **Version bump:** \`${{ inputs.release_type }}\` -> \`v${{ steps.bump.outputs.version }}\`"
+            echo "## Dry Run: Release v$VERSION"
+            echo "- **Version bump:** \`$RELEASE_TYPE\` -> \`v$VERSION\`"
             echo "- **Pull Request:** Skipped (\`dry_run: true\`)"
             echo ""
             echo "### Diff Preview"

@@ -34,8 +34,11 @@ jobs:
           args: --unreleased --tag v${{ steps.meta.outputs.version }} --strip header
 
       - name: Create GitHub release
-        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
-        with:
-          tag_name: v${{ steps.meta.outputs.version }}
-          name: v${{ steps.meta.outputs.version }}
-          body: ${{ steps.notes.outputs.content }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          NOTES: ${{ steps.notes.outputs.content }}
+        run: |
+          gh release create "v$VERSION" \
+            --title "v$VERSION" \
+            --notes "$NOTES"
