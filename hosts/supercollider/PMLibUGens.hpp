@@ -40,17 +40,17 @@ private:
 
 enum class Opcode : std::uint8_t {
     Specification1D = 1, // [1, maxModes, gamma, kappa, sigma0, sigma1, mass]
-    Specification2D,     // [2, maxModes, gamma, kappa, sigma0, sigma1, mass, eps]
-    Connection1D,        // [3, elem, x, K, gamma, beta]
-    Connection2D,        // [4, elem, x, y, K, gamma, beta]
-    Connection1D1D,      // [5, elemA, xa, elemB, xb, K, gamma, beta]
-    Connection1D2D,      // [6, elemA, xa, elemB, xb, yb, K, gamma, beta]
-    Connection2D1D,      // [7, elemA, xa, ya, elemB, xb, K, gamma, beta]
-    Connection2D2D,      // [8, elemA, xa, ya, elemB, xb, yb, K, gamma, beta]
-    Input1D,             // [9, elem, x, gain]
-    Input2D,             // [10, elem, x, y, gain]
-    Output1D,            // [11, elem, x, gain]
-    Output2D,            // [12, elem, x, y, gain]
+    Specification2D, // [2, maxModes, gamma, kappa, sigma0, sigma1, mass, eps]
+    Connection1D, // [3, elem, x, K, gamma, beta]
+    Connection2D, // [4, elem, x, y, K, gamma, beta]
+    Connection1D1D, // [5, elemA, xa, elemB, xb, K, gamma, beta]
+    Connection1D2D, // [6, elemA, xa, elemB, xb, yb, K, gamma, beta]
+    Connection2D1D, // [7, elemA, xa, ya, elemB, xb, K, gamma, beta]
+    Connection2D2D, // [8, elemA, xa, ya, elemB, xb, yb, K, gamma, beta]
+    Input1D, // [9, elem, x, gain]
+    Input2D, // [10, elem, x, y, gain]
+    Output1D, // [11, elem, x, gain]
+    Output2D, // [12, elem, x, y, gain]
 };
 
 inline constexpr int kMinOpcode = std::to_underlying(Opcode::Specification1D);

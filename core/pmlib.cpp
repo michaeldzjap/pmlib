@@ -817,12 +817,12 @@ void Network::compute_coefficients() {
 
             const double mp = 1.0 + kh * l; // @f$ \mathbf{M}_{+} = \mathbf{I} + \frac{k}{2} \mathbf{C} @f$
             const double mm = 1.0 - kh * l; // @f$ \mathbf{M}_{-} = \mathbf{I} - \frac{k}{2} \mathbf{C} @f$
-            const double mpi = 1.0 / mp;    // @f$ \mathbf{M}_{+}^{-1} @f$
+            const double mpi = 1.0 / mp; // @f$ \mathbf{M}_{+}^{-1} @f$
 
             c1[idx] = mpi * (2.0 - k2 * w * w); // @f$ \mathbf{M}_{+}^{-1} (2 \mathbf{I} - k^2 \mathbf{\Omega}^2) @f$
-            c2[idx] = -mpi * mm;                // @f$ -\mathbf{M}_{+}^{-1} \mathbf{M}_{-}
-            mp1[idx] = kh * mpi;                // @f$ \frac{k}{2} \mathbf{M}_{+}^{-1} @f$
-            mp2[idx] = k2 * mpi;                // @f$ k^2 \mathbf{M}_{+}^{-1} @f$
+            c2[idx] = -mpi * mm; // @f$ -\mathbf{M}_{+}^{-1} \mathbf{M}_{-}
+            mp1[idx] = kh * mpi; // @f$ \frac{k}{2} \mathbf{M}_{+}^{-1} @f$
+            mp2[idx] = k2 * mpi; // @f$ k^2 \mathbf{M}_{+}^{-1} @f$
         }
     }
 }
