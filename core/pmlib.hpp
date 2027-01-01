@@ -838,15 +838,13 @@ private:
 
     AlignedVector<double> state_;
 
-    AlignedVector<double>
-        y_; // The @f$ M \times N_c @f$ matrix @f$ Y @f$, arranged as a vector of @f$ N_c @f$ stacked columns
+    AlignedVector<double> y_; // The @f$ M \times N_c @f$ matrix @f$ Y @f$, arranged as a vector of @f$ N_c @f$ stacked columns
     AlignedVector<double> k_;     // The size @f$ N_c @f$ vector of spring stiffness coefficients @f$ K^{( \nu )} @f$
     AlignedVector<double> kn_;    // The size @f$ N_c @f$ vector normalization and stiffness scaling coefficient @f$
                                   // \frac{K^{( \nu )}}{\gamma^{( \nu )} + 1} @f$
     AlignedVector<double> gamma_; // The size @f$ N_c @f$ vector of nonlinear exponents @f$ \gamma^{( \nu )} @f$
     AlignedVector<double> beta_;  // The size @f$ N_c @f$ vector gap @f$ \beta^{( \nu )} @f$
-    AlignedVector<double>
-        g_; // The size @f$ N_c @f$ vector @f$ g^{( \nu )} = \frac{\partial \psi}{\partial \eta^{( \nu )}} @f$
+    AlignedVector<double> g_; // The size @f$ N_c @f$ vector @f$ g^{( \nu )} = \frac{\partial \psi}{\partial \eta^{( \nu )}} @f$
     AlignedVector<double> pi_; // The @f$ M \times N_i @f$ inpit projection matrix @f$ P_i @f$, arranged as a vector of
                                // @f$ N_i @f$ stacked columns
     AlignedVector<double> po_; // The @f$ N_o \times M @f$ output projection matrix @f$ P_o @f$, arranged as a vector of

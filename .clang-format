@@ -9,6 +9,9 @@ UseTab: Never
 ColumnLimit: 120
 NamespaceIndentation: Inner
 AccessModifierOffset: -4
+AlignTrailingComments:
+  Kind: Never
+PenaltyBreakComment: 10000
 
 # Pointers & References (matches double* __restrict ptr, const auto& x)
 PointerAlignment: Left
