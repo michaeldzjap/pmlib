@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(pmlib VERSION 1.0.0 LANGUAGES CXX)
+project(pmlib VERSION 2.0.0 LANGUAGES CXX)
 project(pmlib LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
