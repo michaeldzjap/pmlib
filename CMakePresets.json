@@ -1,0 +1,215 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "PMLIB_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "dev-base",
+      "hidden": true,
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "PMLIB_NATIVE_ARCH": "OFF"
+      }
+    },
+    {
+      "name": "debug",
+      "displayName": "Debug (ASan + UBSan)",
+      "inherits": "dev-base",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined"
+      }
+    },
+    {
+      "name": "release",
+      "displayName": "Release (Optimized SIMD)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "PMLIB_NATIVE_ARCH": "ON"
+      }
+    },
+    {
+      "name": "lint",
+      "displayName": "Lint (clang-tidy)",
+      "inherits": "dev-base",
+      "cacheVariables": {
+        "PMLIB_ENABLE_CLANG_TIDY": "ON",
+        "PMLIB_BUILD_SUPERCOLLIDER": "ON",
+        "SC_PATH": "$env{SC_PATH}"
+      }
+    },
+    {
+      "name": "format",
+      "displayName": "Format (clang-format)",
+      "inherits": "dev-base",
+      "cacheVariables": {
+        "PMLIB_ENABLE_CLANG_FORMAT": "ON"
+      }
+    },
+    {
+      "name": "supercollider",
+      "displayName": "SuperCollider UGen (Release)",
+      "inherits": "release",
+      "cacheVariables": {
+        "PMLIB_BUILD_TESTS": "OFF",
+        "PMLIB_BUILD_SUPERCOLLIDER": "ON",
+        "SC_PATH": "$env{SC_PATH}",
+        "CMAKE_INSTALL_PREFIX": "$env{HOME}/Library/Application Support/SuperCollider/Extensions"
+      }
+    },
+    {
+      "name": "ci",
+      "displayName": "CI (Format Check + Lint + Debug ASan/UBSan)",
+      "inherits": "debug",
+      "cacheVariables": {
+        "PMLIB_ENABLE_CLANG_FORMAT": "ON",
+        "PMLIB_ENABLE_CLANG_TIDY": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "debug",
+      "configurePreset": "debug"
+    },
+    {
+      "name": "release",
+      "configurePreset": "release"
+    },
+    {
+      "name": "supercollider",
+      "configurePreset": "supercollider"
+    },
+    {
+      "name": "supercollider-install",
+      "configurePreset": "supercollider",
+      "targets": ["install"]
+    },
+    {
+      "name": "lint",
+      "configurePreset": "lint"
+    },
+    {
+      "name": "format",
+      "displayName": "Format (clang-format)",
+      "configurePreset": "format",
+      "targets": ["format"]
+    },
+    {
+      "name": "format-check",
+      "displayName": "Format Check (clang-format)",
+      "configurePreset": "format",
+      "targets": ["format-check"]
+    },
+    {
+      "name": "ci-format-check",
+      "configurePreset": "ci",
+      "targets": ["format-check"]
+    },
+    {
+      "name": "ci-build",
+      "configurePreset": "ci"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "debug",
+      "configurePreset": "debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "release",
+      "configurePreset": "release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "ci",
+      "configurePreset": "ci",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ],
+  "workflowPresets": [
+    {
+      "name": "debug",
+      "displayName": "Configure, Build & Test (Debug)",
+      "steps": [
+        { "type": "configure", "name": "debug" },
+        { "type": "build", "name": "debug" },
+        { "type": "test", "name": "debug" }
+      ]
+    },
+    {
+      "name": "release",
+      "displayName": "Configure, Build & Test (Release)",
+      "steps": [
+        { "type": "configure", "name": "release" },
+        { "type": "build", "name": "release" },
+        { "type": "test", "name": "release" }
+      ]
+    },
+    {
+      "name": "supercollider",
+      "displayName": "Configure, Build & Install SuperCollider UGen",
+      "steps": [
+        { "type": "configure", "name": "supercollider" },
+        { "type": "build", "name": "supercollider" },
+        { "type": "build", "name": "supercollider-install" }
+      ]
+    },
+    {
+      "name": "lint",
+      "displayName": "Configure & Lint (clang-tidy)",
+      "steps": [
+        { "type": "configure", "name": "lint" },
+        { "type": "build", "name": "lint" }
+      ]
+    },
+    {
+      "name": "format",
+      "displayName": "Configure & Format (clang-format)",
+      "steps": [
+        { "type": "configure", "name": "format" },
+        { "type": "build", "name": "format" }
+      ]
+    },
+    {
+      "name": "format-check",
+      "displayName": "Configure & Format Check",
+      "steps": [
+        { "type": "configure", "name": "format" },
+        { "type": "build", "name": "format-check" }
+      ]
+    },
+    {
+      "name": "ci",
+      "displayName": "CI (Format Check, Lint, Build & Test)",
+      "steps": [
+        { "type": "configure", "name": "ci" },
+        { "type": "build", "name": "ci-format-check" },
+        { "type": "build", "name": "ci-build" },
+        { "type": "test", "name": "ci" }
+      ]
+    }
+  ]
+}

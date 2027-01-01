@@ -1,0 +1,37 @@
+#!/bin/sh
+set -eu
+
+# 1. Audit staged GitHub Actions files with zizmor
+staged_gha_files=$(git diff --cached --name-only --diff-filter=ACM | grep -E '^\.github/(workflows/.*\.ya?ml|dependabot\.ya?ml)$|action\.ya?ml$' || true)
+
+if [ -n "$staged_gha_files" ]; then
+  if ! command -v zizmor >/dev/null 2>&1; then
+    echo "WARNING: zizmor not found; skipping GitHub Actions audit." >&2
+  else
+    echo "Running zizmor on staged GitHub Actions files..."
+    if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+      # shellcheck disable=SC2086
+      zizmor --gh-token "$(gh auth token)" $staged_gha_files
+    else
+      # shellcheck disable=SC2086
+      zizmor $staged_gha_files
+    fi
+  fi
+fi
+
+# 2. Check formatting on staged C++ files via CMakePresets.json
+staged_cpp_files=$(git diff --cached --name-only --diff-filter=ACM | grep -E '^(core|hosts|tests)/.*\.[ch]pp$' || true)
+
+if [ -n "$staged_cpp_files" ]; then
+  if ! command -v cmake >/dev/null 2>&1; then
+    echo "WARNING: cmake not found; skipping C++ format check." >&2
+  else
+    if [ ! -f build/format/build.ninja ]; then
+      echo "Configuring CMake 'format' preset (first-time setup)..."
+      cmake --preset format >/dev/null
+    fi
+
+    echo "Running CMake format-check preset..."
+    cmake --build --preset format-check
+  fi
+fi

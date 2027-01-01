@@ -1,0 +1,163 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  zizmor:
+    name: Audit GitHub workflows
+    runs-on: ubuntu-26.04
+    permissions:
+      security-events: write
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run zizmor
+        uses: zizmorcore/zizmor-action@1e39f8d373aa54ec2f761ee0c382a90848d21b38 # v0.10.0
+
+  lint:
+    name: Format Check & Lint
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install clang-tidy, clang-format & Ninja
+        run: >
+          sudo apt-get update &&
+          sudo apt-get install -y --no-install-recommends
+          clang-tidy
+          clang-format
+          ninja-build
+
+      - name: Cache FetchContent dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/ci/_deps
+          key: ${{ runner.os }}-ci-catch2-v3.16.1
+
+      - name: Configure CMake (ci preset)
+        run: cmake --preset ci
+
+      - name: Check Format
+        run: cmake --build --preset ci-format-check
+
+      - name: Build & Lint
+        run: cmake --build --preset ci-build --parallel
+
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux (GCC + ASan / UBSan)
+            os: ubuntu-26.04
+            configs: "Debug"
+          - name: Linux (GCC Release)
+            os: ubuntu-26.04
+            configs: "Release"
+          - name: macOS (AppleClang Debug ASan / UBSan + Release)
+            os: macos-latest
+            configs: "Debug Release"
+          - name: Windows (MSVC Release)
+            os: windows-latest
+            configs: "Release"
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache FetchContent dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build-deps
+          key: ${{ matrix.os }}-catch2-v3.16.1
+
+      - name: Configure, Build & Test
+        shell: bash
+        run: |
+          for cfg in ${{ matrix.configs }}; do
+            echo "=== Building & Testing ($cfg) ==="
+            cxx_flags=""
+            if [ "$cfg" = "Debug" ]; then
+              cxx_flags="-fsanitize=address,undefined -fno-omit-frame-pointer"
+            fi
+            cmake -B "build-$cfg" \
+              -DCMAKE_BUILD_TYPE="$cfg" \
+              -DPMLIB_BUILD_TESTS=ON \
+              -DPMLIB_NATIVE_ARCH=OFF \
+              -DFETCHCONTENT_BASE_DIR="$PWD/build-deps" \
+              -DCMAKE_CXX_FLAGS="$cxx_flags"
+            cmake --build "build-$cfg" --config "$cfg" --parallel 2
+            ctest --test-dir "build-$cfg" -C "$cfg" --output-on-failure
+          done
+
+  supercollider:
+    name: SuperCollider UGen & sclang Tests
+    runs-on: ubuntu-26.04
+    env:
+      SC_PATH: /tmp/supercollider
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install SuperCollider, Ninja & headless audio / X11 tools
+        run: >
+          sudo apt-get update &&
+          sudo apt-get install -y --no-install-recommends
+          ninja-build
+          supercollider-language
+          supercollider-server
+          xvfb
+          jackd2
+
+      - name: Fetch SuperCollider plugin headers
+        run: >
+          git clone --depth 1 --branch Version-3.13.0
+          https://github.com/supercollider/supercollider "$SC_PATH"
+
+      - name: Configure CMake (supercollider preset)
+        run: >
+          cmake --preset supercollider
+          -DPMLIB_NATIVE_ARCH=OFF
+          -DCMAKE_INSTALL_PREFIX=/usr/share/SuperCollider/Extensions
+
+      - name: Build & Install UGen
+        run: >
+          cmake --build --preset supercollider --parallel &&
+          sudo cmake --install build/supercollider
+
+      - name: Run headless sclang unit tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          JACK_NO_AUDIO_RESERVATION: 1
+        run: >
+          jackd -r -d dummy -r 48000 -p 512 &
+          sleep 1 &&
+          xvfb-run -a sclang hosts/supercollider/sc/run_tests.scd

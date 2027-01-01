@@ -1,0 +1,20 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "supercollider-local",
+      "displayName": "SuperCollider UGen (Local)",
+      "inherits": "supercollider",
+      "cacheVariables": {
+        "SC_PATH": "/Users/yourname/Development/src/github/supercollider",
+        "CMAKE_INSTALL_PREFIX": "/Users/yourname/Library/Application Support/SuperCollider/Extensions"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "supercollider-local",
+      "configurePreset": "supercollider-local"
+    }
+  ]
+}

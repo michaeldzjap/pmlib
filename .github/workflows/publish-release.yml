@@ -1,0 +1,44 @@
+name: Publish Release
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  publish-release:
+    name: Create tag & GitHub release
+    if: startsWith(github.event.head_commit.message, 'chore(release):')
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Extract version from CMakeLists.txt
+        id: meta
+        run: echo "version=$(python3 scripts/version.py get)" >> "$GITHUB_OUTPUT"
+
+      - name: Extract release notes for v${{ steps.meta.outputs.version }}
+        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
+        id: notes
+        with:
+          config: cliff.toml
+          args: --unreleased --tag v${{ steps.meta.outputs.version }} --strip header
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          NOTES: ${{ steps.notes.outputs.content }}
+        run: |
+          gh release create "v$VERSION" \
+            --title "v$VERSION" \
+            --notes "$NOTES"

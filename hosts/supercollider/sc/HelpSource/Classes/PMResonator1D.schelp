@@ -1,0 +1,57 @@
+TITLE:: PMResonator1D
+summary:: 1D string or stiff bar modal resonator specification
+categories:: UGens>PhysicalModels
+related:: Classes/PMResonator, Classes/PMResonator2D, Classes/PMLocatable1D, Classes/PMNetworkDef
+
+DESCRIPTION::
+code::PMResonator1D:: specifies a one-dimensional distributed resonator (such as an ideal string when code::kappa == 0::, a stiff string, or an Euler-Bernoulli bar when code::gamma == 0::) with simply supported boundary conditions.
+
+CLASSMETHODS::
+
+METHOD:: new
+Create a new 1D resonator specification.
+
+ARGUMENT:: gamma
+Wave speed parameter (non-negative).
+
+ARGUMENT:: kappa
+Bending stiffness parameter (non-negative).
+
+ARGUMENT:: sigma0
+Frequency-independent damping coefficient (non-negative).
+
+ARGUMENT:: sigma1
+Frequency-dependent damping coefficient (non-negative).
+
+ARGUMENT:: mass
+Dimensionless relative mass weight (strictly positive, default 1.0). Controls the inertial impedance ratio between coupled resonators.
+
+ARGUMENT:: maxModes
+Maximum number of modes (strictly positive integer).
+
+INSTANCEMETHODS::
+
+METHOD:: dimension
+Returns code::1::.
+
+METHOD:: at
+Create a link::Classes/PMLocatable1D:: referencing a normalized position along the resonator.
+
+ARGUMENT:: location
+Normalized position between code::0.0:: and code::1.0:: (values outside this range are clipped).
+
+RETURNS::
+A link::Classes/PMLocatable1D:: instance.
+
+METHOD:: asBytecode
+Serialize the 1D specification into a 7-element bytecode array.
+
+EXAMPLES::
+
+code::
+(
+var bar = PMResonator1D(gamma: 0, kappa: 2.5, sigma0: 0.4, sigma1: 0.001, maxModes: 32);
+var strikePoint = bar.at(0.23);
+strikePoint.location.postln;
+)
+::

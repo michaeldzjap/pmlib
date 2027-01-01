@@ -1,0 +1,44 @@
+TITLE:: PMSpring
+summary:: Nonlinear spring coupling specification for PMNetworkDef
+categories:: UGens>PhysicalModels
+related:: Classes/PMNetworkDef, Classes/PMNetwork, Classes/PMLocatable
+
+DESCRIPTION::
+code::PMSpring:: defines the stiffness, nonlinearity exponent, and contact gap parameters for a spring coupling either a single resonator point to a rigid boundary or two resonator points together inside a link::Classes/PMNetworkDef:: [0.1.6].
+
+CLASSMETHODS::
+
+METHOD:: new
+Create a new nonlinear spring specification [0.1.6].
+
+ARGUMENT:: k
+Linear stiffness coefficient (0.0 to 1e15) [0.1.6].
+
+ARGUMENT:: gamma
+Nonlinear power-law exponent (1e-6 to 100.0). A value of 1.0 produces a purely linear spring [0.1.6].
+
+ARGUMENT:: beta
+Contact gap threshold (0.0 to 1e6). When non-zero, restoring force engages only when displacement exceeds code::beta:: (useful for rattle/impact modeling) [0.1.6].
+
+INSTANCEMETHODS::
+
+METHOD:: k
+Get or set the stiffness coefficient [0.1.6].
+
+METHOD:: gamma
+Get or set the nonlinear exponent [0.1.6].
+
+METHOD:: beta
+Get or set the gap threshold [0.1.6].
+
+EXAMPLES::
+
+code::
+(
+// Linear coupling spring
+var linearSpring = PMSpring(k: 2500.0, gamma: 1.0, beta: 0.0);
+
+// Unilateral impact/rattle spring with a small gap
+var rattleSpring = PMSpring(k: 8000.0, gamma: 1.5, beta: 0.002);
+)
+::

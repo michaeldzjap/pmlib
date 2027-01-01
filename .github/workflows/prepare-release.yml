@@ -1,0 +1,103 @@
+name: Pepare Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_type:
+        description: 'Version bump type'
+        required: true
+        default: 'minor'
+        type: choice
+        options:
+          - pathc
+          - minor
+          - major
+      dry_run:
+        description: 'Dry run (preview version & changelog without opening a PR)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  commitlint:
+    name: Conventional commits
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate commit messages
+        uses: wagoid/commitlint-github-action@b948419dd99f3fd78a6548d48f94e3df7f6bf3ed # v6.2.1
+        with:
+          commitDepth: 1
+
+  prepare-release:
+    name: Prepare release pull request
+    needs: commitlint
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Bump version in CMakeLists.txt
+        id: bump
+        env:
+          RELEASE_TYPE: ${{ inputs.release_type }}
+        run: echo "version=$(python3 scripts/version.py bump "$RELEASE_TYPE")" >> "$GITHUB_OUTPUT"
+
+      - name: Generate changelog with git-cliff
+        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
+        with:
+          config: cliff.toml
+          args: --verbose --tag v${{ steps.bump.outputs.version }} --output CHANGELOG.md
+
+      - name: Dry run summary
+        if: inputs.dry_run
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+          RELEASE_TYPE: ${{ inputs.release_type }}
+        run: |
+          git add -N CHANGELOG.md
+          {
+            echo "## Dry Run: Release v$VERSION"
+            echo "- **Version bump:** \`$RELEASE_TYPE\` -> \`v$VERSION\`"
+            echo "- **Pull Request:** Skipped (\`dry_run: true\`)"
+            echo ""
+            echo "### Diff Preview"
+            echo '```diff'
+            git diff CMakeLists.txt CHANGELOG.md
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create release pull request
+        if: ${{ !inputs.dry_run }}
+        uses: peter-evans/create-pull-request@e5b5aa8e18f676760a46ca8f5678522165749f77 # v8.1.5
+        with:
+          token: ${{ secrets.RELEASE_PR_TOKEN }}
+          commit-message: "chore(release): prepare v${{ steps.bump.outputs.version }}"
+          title: "chore(release): v${{ steps.bump.outputs.version }}"
+          body: |
+            ## Release v${{ steps.bump.outputs.version }}
+            - Bumps `project(... VERSION ...)` in `CMakeLists.txt`
+            - Updates `CHANGELOG.md` via `git-cliff`
+            - **Squash and merge** into `main` to automatically tag `v${{ steps.bump.outputs.version }}`
+          branch: release/v${{ steps.bump.outputs.version }}
+          base: main
+          delete-branch: true
+          add-paths: |
+            CMakeLists.txt
+            CHANGELOG.md
+
