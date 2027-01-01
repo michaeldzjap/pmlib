@@ -9,7 +9,7 @@ on:
         default: 'minor'
         type: choice
         options:
-          - pathc
+          - patch
           - minor
           - major
       dry_run:
