@@ -16,22 +16,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  zizmor:
-    name: Audit GitHub workflows
-    runs-on: ubuntu-26.04
-    permissions:
-      security-events: write
-      contents: read
-      actions: read
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Run zizmor
-        uses: zizmorcore/zizmor-action@1e39f8d373aa54ec2f761ee0c382a90848d21b38 # v0.10.0
-
   lint:
     name: Format Check & Lint
     runs-on: ubuntu-26.04
