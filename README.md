@@ -92,21 +92,21 @@ Simple example of a string connected to a plate via a nonlinear stiff spring. Th
 #include <array>
 
 int main() {
-    pmlib::Specification1D string{.gamma = 110.0, .kappa = 0.05, .max_modes = 48};
-    pmlib::Specification2D plate{.gamma = 0.0, .kappa = 23.0, .eps = 1.4, .max_modes = 120};
+    pmlib::Specification1D string{.gamma = 110.0, .kappa = 0.1, .max_modes = 80};
+    pmlib::Specification2D plate{.gamma = 0.0, .kappa = 23.0, .eps = 1.4, .max_modes = 800};
 
     pmlib::Network network(/*eps0=*/1e-3, /*sample_rate=*/48000.0, /*oversample_factor=*/2);
 
-    network.add_connection(string.at(0.85), plate.at(0.32, 0.44), pmlib::Spring{.K = 20000.0, .gamma = 1.5, .beta = 0.0})
-       .add_input(string.at(0.39), /*gain=*/1.0)
-       .add_output(plate.at(0.25, 0.75), /*gain=*/2.0)
-       .add_output(plate.at(0.78, 0.30), /*gain=*/2.0);
+    network.add_connection(string.at(0.85), plate.at(0.32, 0.44), pmlib::Spring{.K = 50000.0, .gamma = 1.5, .beta = 0.0})
+       .add_input(string.at(0.39))
+       .add_output(plate.at(0.25, 0.75))
+       .add_output(plate.at(0.78, 0.30));
 
     if (network.finalize() != pmlib::Status::Ok) {
         return 1;
     }
 
-    std::array<double, 1> in{12.0};
+    std::array<double, 1> in{1.0};
     std::array<double, 2> out{0.0, 0.0};
 
     network.tick(in, out);
@@ -121,17 +121,17 @@ Define the same network in SuperCollider as:
 
 ```supercollider
 (
-var string = PMResonator1D(gamma: 110.0, kappa: 0.08, sigma0: 0.5, sigma1: 0.0002, maxModes: 64);
-var plate = PMResonator2D(gamma: 0.0, kappa: 23.0, sigma0: 0.9, sigma1: 0.0005, eps: 1.4, maxModes: 140);
+var string = PMResonator1D(gamma: 110.0, kappa: 0.08, sigma0: 0.5, sigma1: 0.0002, maxModes: 80);
+var plate = PMResonator2D(gamma: 0.0, kappa: 23.0, sigma0: 0.9, sigma1: 0.0005, eps: 1.4, maxModes: 800);
 
 var def = PMNetworkDef.new
-    .addConnection(string.at(0.85), plate.at(0.32@0.44), PMSpring(k: 20000, gamma: 1.5))
-    .addInput(string.at(0.39), 1.0)
-    .addOutput(plate.at(0.25@0.75), 2.0)
-    .addOutput(plate.at(0.78@0.30), 2.0);
+    .addConnection(string.at(0.85), plate.at(0.32@0.44), PMSpring(k: 50000, gamma: 1.5))
+    .addInput(string.at(0.39))
+    .addOutput(plate.at(0.25@0.75))
+    .addOutput(plate.at(0.78@0.30));
 
-SynthDef(\network, { |out = 0, amp = 1.0, force = 12, excFreq = 0.2, gate = 1|
-    var exc = EnvGen.ar(Env.perc(0.0001, 0.0003), Impulse.kr(excFreq)) * force;
+SynthDef(\network, { |out = 0, amp = 1.0, excFreq = 0.2, gate = 1|
+    var exc = EnvGen.ar(Env.perc(0.0001, 0.0003), Impulse.kr(excFreq));
     var sig = PMNetwork.ar(def, exc, oversample: 2);
     var env = EnvGen.kr(Env.asr(0.005, 1.0, 0.1), gate, doneAction: Done.freeSelf);
 
