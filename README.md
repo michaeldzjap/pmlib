@@ -1,7 +1,7 @@
 # pmlib
 
 [![CI](https://github.com/michaeldzjap/pmlib/actions/workflows/ci.yml/badge.svg)](https://github.com/michaeldzjap/pmlib/actions/workflows/ci.yml)
-[![Changelog](https://github.com/michaeldzjap/pmlib/actions/workflows/changelog.yml/badge.svg)](https://github.com/michaeldzjap/pmlib/actions/workflows/changelog.yml)
+[![GitHub Release](https://img.shields.io/github/v/release/michaeldzjap/pmlib)](https://github.com/michaeldzjap/pmlib/releases)
 [![C++23](https://shields.io/badge/C%2B%2B-23-blue.svg)](https://cppreference.com/w/cpp/23)
 [![License: GPL v3](https://shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
